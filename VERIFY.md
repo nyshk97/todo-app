@@ -378,6 +378,21 @@ VITE_API_URL=https://todo-shelf-api.d0ne1s-todo.workers.dev npm run dev -- --hos
 - `http://127.0.0.1:5173/` をブラウザで開き、対象 UI を目視確認できれば pass
 - API データが必要な確認では、データ作成や削除を伴わない操作に留める
 
+### 書き込む操作を手元の API で通しで確かめる（今日へ移動・その取り消しなど）
+
+shelf と todo の両方を書き換える操作は、本番に触らないよう手元に両方の API を立てて確かめる。
+todo API の CORS は本番の Web のオリジンしか通さないので、`start.sh` が todo の前に中継を挟む。
+
+```bash
+bash scripts/shelf/local-stack/start.sh <scratchpad>/stack &   # shelf API :8799 / todo API :8798 / 中継 :8797 / Web :5174
+python3 -I scripts/shelf/local-stack/seed.py                   # Shelf・Backlog とタスク。何度流してもよい。Backlog の id を出す
+agent-browser --session e2e open "http://127.0.0.1:5174/projects/<Backlog の id>"
+curl -s "http://localhost:8797/todos?date=$(TZ=Asia/Tokyo date +%F)"   # todo 側の今日の中身（中継が認証を足す）
+```
+
+- **「元に戻す」のトーストは 6 秒で消える**。押す・トーストを確かめる・元に戻す、を CLI で 1 手ずつ打つと間に合わない（撮影と確認で消えた実例）。`eval --stdin` の async 関数の中で、ボタンの出現を待ってはすぐ押す形で通す
+- 取り消しの途中の失敗は、同じ eval の中で `window.fetch` を差し替え、最初の `DELETE /todos/:id` だけ reject させて試す。「元に戻せませんでした」→ shelf には戻り todo には残る → 「再試行」で todo が 0 件、になれば pass（2 回目の restore の 400 を「済み」として先へ進めている）
+
 ### D&D（dnd-kit）の回帰確認
 
 D&D まわり（ProjectView のドラッグハンドラ、collision detection）を変更したときに確認する。
