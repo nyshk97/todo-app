@@ -250,6 +250,71 @@ describe("Tasks", () => {
   });
 });
 
+describe("Restore", () => {
+  // 1 セクションに A・B・C を並べ、B を「今日のTODOへ移動」（= アーカイブ）してから戻す
+  async function setup() {
+    const projectId = (await json<{ id: string }>(
+      await req("/projects", { method: "POST", body: { name: `Restore ${crypto.randomUUID()}` } })
+    )).id;
+    const sectionId = (await json<{ id: string }>(
+      await req(`/projects/${projectId}/sections`, { method: "POST", body: { name: "いつか" } })
+    )).id;
+    const ids: Record<string, string> = {};
+    for (const title of ["A", "B", "C"]) {
+      const res = await req("/tasks", {
+        method: "POST",
+        body: { title, project_id: projectId, section_id: sectionId },
+      });
+      ids[title] = (await json<{ id: string }>(res)).id;
+    }
+    const moved = await req(`/tasks/${ids.B}/move-to-today`, { method: "POST" });
+    expect(moved.status).toBe(200);
+    return { projectId, sectionId, ids };
+  }
+
+  async function titlesIn(projectId: string) {
+    const tasks = await json<{ title: string; section_id: string | null }[]>(
+      await req(`/projects/${projectId}/tasks`)
+    );
+    return tasks.map((t) => `${t.title}:${t.section_id === null ? "なし" : "いつか"}`);
+  }
+
+  it("in_place で戻すと、アーカイブ前の並び順の位置に戻る", async () => {
+    const { projectId, ids } = await setup();
+    expect(await titlesIn(projectId)).toEqual(["A:いつか", "C:いつか"]);
+
+    const res = await req(`/tasks/${ids.B}/restore`, { method: "POST", body: { in_place: true } });
+    expect(res.status).toBe(200);
+    expect((await json<{ archived_at: string | null }>(res)).archived_at).toBeNull();
+    expect(await titlesIn(projectId)).toEqual(["A:いつか", "B:いつか", "C:いつか"]);
+  });
+
+  it("指定なし（Archive からの復元）は、元のセクションの末尾に戻る", async () => {
+    const { projectId, ids } = await setup();
+    const res = await req(`/tasks/${ids.B}/restore`, { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(await titlesIn(projectId)).toEqual(["A:いつか", "C:いつか", "B:いつか"]);
+  });
+
+  it("in_place でも、元のセクションが消えていたらセクションなしに戻る", async () => {
+    const { projectId, sectionId, ids } = await setup();
+    const del = await req(`/sections/${sectionId}`, { method: "DELETE" });
+    expect(del.status).toBeLessThan(300);
+
+    const res = await req(`/tasks/${ids.B}/restore`, { method: "POST", body: { in_place: true } });
+    expect(res.status).toBe(200);
+    expect((await json<{ section_id: string | null }>(res)).section_id).toBeNull();
+    expect(await titlesIn(projectId)).toContain("B:なし");
+  });
+
+  it("戻し済みのタスクをもう一度戻すと 400（取り消しの再試行はこれを「済み」とみなす）", async () => {
+    const { ids } = await setup();
+    await req(`/tasks/${ids.B}/restore`, { method: "POST", body: { in_place: true } });
+    const again = await req(`/tasks/${ids.B}/restore`, { method: "POST", body: { in_place: true } });
+    expect(again.status).toBe(400);
+  });
+});
+
 describe("Comments", () => {
   let taskId: string;
   let commentId: string;

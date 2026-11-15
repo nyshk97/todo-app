@@ -1,9 +1,21 @@
 import Foundation
 
 struct ToastItem: Identifiable {
+    enum Style {
+        /// 失敗の知らせ（赤字）
+        case error
+        /// 操作の結果の知らせ（普通の色）。消えるまでの残り時間のバーを出す
+        case notice
+    }
+
     let id = UUID()
     let message: String
-    let retry: (() async -> Void)?
+    let style: Style
+    /// ボタンの文言（「再試行」「元に戻す」）。nil ならボタンを出さない
+    let actionLabel: String?
+    let action: (() async -> Void)?
+    /// 自動で消えるまでの秒数
+    let duration: TimeInterval
 }
 
 @Observable
@@ -68,8 +80,22 @@ final class ShelfViewModel {
         pendingCount = count
     }
 
+    /// 失敗を知らせる（赤字）。retry を渡すと「再試行」を出す
     func showToast(_ message: String, retry: (() async -> Void)? = nil) {
-        let item = ToastItem(message: message, retry: retry)
+        let item = ToastItem(
+            message: message, style: .error,
+            actionLabel: retry == nil ? nil : "再試行", action: retry, duration: 5
+        )
+        toasts.append(item)
+    }
+
+    /// 操作の結果を知らせる（普通の色）。action を渡すと「元に戻す」などのボタンを出す。
+    /// 「元に戻す」を押せる時間なので、押し間違いに気づいてから手が届くまでの余裕を見てエラーより長くする
+    func showNotice(_ message: String, actionLabel: String? = nil, action: (() async -> Void)? = nil) {
+        let item = ToastItem(
+            message: message, style: .notice,
+            actionLabel: actionLabel, action: action, duration: 6
+        )
         toasts.append(item)
     }
 
@@ -394,6 +420,14 @@ final class ShelfViewModel {
         projects.first { $0.name == Recurrence.projectName }
     }
 
+    var shelfProject: Project? {
+        projects.first { $0.name == "Shelf" }
+    }
+
+    var backlogProject: Project? {
+        projects.first { $0.name == "Backlog" }
+    }
+
     func updateTaskRepeat(_ task: Task, unit: String?, interval: Int?) async -> Task? {
         guard requireOnline("繰り返しの変更はオンライン時のみ使えます") else { return nil }
         do {
@@ -458,6 +492,10 @@ final class ShelfViewModel {
             )
             tasks[task.projectId]?.removeAll { $0.id == task.id }
             tasks[toProjectId, default: []].append(updated)
+            // ほかのプロジェクトへ送ると今の画面から消えるので、どこへ行ったかを出す
+            if toProjectId != task.projectId, let destination = projects.first(where: { $0.id == toProjectId }) {
+                showNotice("「\(updated.title)」を\(destination.name)へ移動しました")
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -490,14 +528,44 @@ final class ShelfViewModel {
                 sections[task.projectId]?.first { $0.id == sid }?.name
             }
             let title = sectionName.map { "[\($0)] \(task.title)" } ?? task.title
-            try await api.moveTaskToToday(id: task.id, title: title)
+            let todoId = try await api.moveTaskToToday(id: task.id, title: title)
             tasks[task.projectId]?.removeAll { $0.id == task.id }
             // Refresh archived tasks if they were loaded
             if !archivedTasks.isEmpty {
                 await fetchArchivedTasks()
             }
+            showNotice("「\(task.title)」を今日のTODOへ移動しました", actionLabel: "元に戻す") { [weak self] in
+                await self?.undoMoveToToday(task, todoId: todoId)
+            }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// 「今日のTODOへ移動」の取り消し。shelf を元の位置に戻してから todo を消す
+    /// （この順なら途中で失敗しても「両方から消えた」にはならず、悪くても両方に残る）。
+    /// 再試行で、戻し済み（restore の 400）・削除済み（todo の 404）に当たっても先へ進む
+    func undoMoveToToday(_ task: Task, todoId: String) async {
+        guard requireOnline("元に戻すのはオンライン時のみ使えます") else { return }
+        do {
+            do {
+                _ = try await api.restoreTask(id: task.id, inPlace: true)
+            } catch APIError.httpError(statusCode: 400) {
+                // 前回の取り消しで shelf 側はもう戻っている
+            }
+            // 元の並び順で出すため、そのプロジェクトを取り直す
+            let fetched = try await api.fetchTasks(projectId: task.projectId)
+            tasks[task.projectId] = fetched.sorted { $0.position < $1.position }
+            if !archivedTasks.isEmpty {
+                await fetchArchivedTasks()
+            }
+            await persistCache()
+
+            try await api.deleteTodo(id: todoId)
+        } catch {
+            showToast("元に戻せませんでした") { [weak self] in
+                await self?.undoMoveToToday(task, todoId: todoId)
+            }
         }
     }
 

@@ -73,8 +73,12 @@ app.get("/tasks/archived", async (c) => {
 });
 
 // POST /tasks/:id/restore
+// 既定は Archive からの復元で、元のセクションの末尾に戻す。
+// body.in_place = true は「今日のTODOへ移動」の取り消し用で、アーカイブ前の位置（セクション・並び順）のまま戻す
+// （move-to-today は archived_at を付けるだけで position を残すので、数秒後の取り消しなら元の場所が空いている）
 app.post("/tasks/:id/restore", async (c) => {
   const id = c.req.param("id");
+  const body: { in_place?: boolean } = await c.req.json().catch(() => ({}));
   const task = await c.env.DB.prepare("SELECT * FROM tasks WHERE id = ?")
     .bind(id)
     .first<{ id: string; project_id: string; section_id: string | null; archived_at: string | null }>();
@@ -91,6 +95,17 @@ app.post("/tasks/:id/restore", async (c) => {
   }
 
   const now = nowJST();
+  // 元のセクションが消えていたら、in_place でも既定と同じくセクションなしの末尾に戻す
+  if (body.in_place && sectionId === task.section_id) {
+    await c.env.DB.prepare("UPDATE tasks SET archived_at = NULL, updated_at = ? WHERE id = ?")
+      .bind(now, id)
+      .run();
+    const restored = await c.env.DB.prepare("SELECT * FROM tasks WHERE id = ?")
+      .bind(id)
+      .first();
+    return c.json(restored);
+  }
+
   const maxPos = await c.env.DB.prepare(
     sectionId
       ? "SELECT COALESCE(MAX(position), -1) as max_pos FROM tasks WHERE project_id = ? AND section_id = ? AND archived_at IS NULL"

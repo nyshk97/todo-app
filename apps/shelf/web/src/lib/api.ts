@@ -23,6 +23,15 @@ export function recordSlowRequest(entry: {
   }
 }
 
+/** API が 2xx 以外を返したときのエラー。message は API の `error` の文言 */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${API_SECRET}`,
@@ -57,7 +66,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
   if (res.status === 204) return undefined as T;
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error((err as { error: string }).error);
+    throw new ApiError(res.status, (err as { error: string }).error);
   }
   return res.json() as Promise<T>;
 }

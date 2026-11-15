@@ -1,16 +1,34 @@
 import { useState, useEffect, useCallback, createContext, useContext, type ReactNode } from "react";
 
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface ToastItem {
   id: number;
   message: string;
-  onRetry?: () => void;
+  /** error は失敗の知らせ（赤字）、notice は操作の結果の知らせ（普通の色） */
+  tone: "error" | "notice";
+  action?: ToastAction;
+  durationMs: number;
 }
 
 interface ToastContextValue {
+  /** 失敗を知らせる（赤字）。onRetry を渡すと「再試行」を出す */
   showToast: (message: string, onRetry?: () => void) => void;
+  /** 操作の結果を知らせる（普通の色）。action を渡すと「元に戻す」などのボタンを出す */
+  showNotice: (message: string, action?: ToastAction) => void;
 }
 
-const ToastContext = createContext<ToastContextValue>({ showToast: () => {} });
+const ERROR_MS = 5000;
+// 「元に戻す」を押せる時間。押し間違いに気づいてから手が届くまでの余裕を見て、エラーより長くする
+const NOTICE_MS = 6000;
+
+const ToastContext = createContext<ToastContextValue>({
+  showToast: () => {},
+  showNotice: () => {},
+});
 
 export function useToast() {
   return useContext(ToastContext);
@@ -23,7 +41,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((message: string, onRetry?: () => void) => {
     const id = nextId++;
-    setToasts((prev) => [...prev, { id, message, onRetry }]);
+    const action = onRetry ? { label: "再試行", onClick: onRetry } : undefined;
+    setToasts((prev) => [...prev, { id, message, tone: "error", action, durationMs: ERROR_MS }]);
+  }, []);
+
+  const showNotice = useCallback((message: string, action?: ToastAction) => {
+    const id = nextId++;
+    setToasts((prev) => [...prev, { id, message, tone: "notice", action, durationMs: NOTICE_MS }]);
   }, []);
 
   const dismiss = useCallback((id: number) => {
@@ -31,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={{ showToast, showNotice }}>
       {children}
       <div style={{
         position: "fixed",
@@ -53,12 +77,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 function ToastItem({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: number) => void }) {
   useEffect(() => {
-    const timer = setTimeout(() => onDismiss(toast.id), 5000);
+    const timer = setTimeout(() => onDismiss(toast.id), toast.durationMs);
     return () => clearTimeout(timer);
-  }, [toast.id, onDismiss]);
+  }, [toast.id, toast.durationMs, onDismiss]);
 
   return (
     <div style={{
+      position: "relative",
+      overflow: "hidden",
       background: "var(--bg-elevated)",
       border: "1px solid var(--border-standard)",
       borderRadius: "var(--radius-md)",
@@ -69,14 +95,18 @@ function ToastItem({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
       boxShadow: "0 4px 12px rgba(0,0,0,0.4)",
       minWidth: 240,
     }}>
-      <span style={{ fontSize: 13, color: "var(--color-red)", flex: 1 }}>
+      <span style={{
+        fontSize: 13,
+        color: toast.tone === "error" ? "var(--color-red)" : "var(--text-primary)",
+        flex: 1,
+      }}>
         {toast.message}
       </span>
-      {toast.onRetry && (
+      {toast.action && (
         <button
           onClick={() => {
             onDismiss(toast.id);
-            toast.onRetry?.();
+            toast.action?.onClick();
           }}
           style={{
             padding: "3px 10px",
@@ -90,7 +120,7 @@ function ToastItem({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
             cursor: "pointer",
           }}
         >
-          再試行
+          {toast.action.label}
         </button>
       )}
       <button
@@ -106,6 +136,22 @@ function ToastItem({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
       >
         ✕
       </button>
+      {/* 消えるまでの残り時間（「元に戻す」が押せる間） */}
+      {toast.tone === "notice" && (
+        <span
+          aria-hidden
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 2,
+            background: "rgba(255,255,255,0.3)",
+            transformOrigin: "left",
+            animation: `toast-countdown ${toast.durationMs}ms linear forwards`,
+          }}
+        />
+      )}
     </div>
   );
 }

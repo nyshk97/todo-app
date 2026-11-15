@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 actor APIClient {
     static let shared = APIClient()
@@ -172,30 +173,65 @@ actor APIClient {
         return try decoder.decode([UpcomingTask].self, from: data)
     }
 
-    func moveTaskToToday(id: String, title: String) async throws {
-        // 既存todo-appに直接POST
-        let todoAppURL = "https://todo-app-api.d0ne1s-todo.workers.dev"
-        let url = URL(string: "\(todoAppURL)/todos")!
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    // MARK: - todo（今日のTODO）
 
+    private let todoAppURL = "https://todo-app-api.d0ne1s-todo.workers.dev"
+
+    /// todo の API を直接叩く
+    @discardableResult
+    private func todoRequest(_ path: String, method: String, body: (any Encodable)? = nil) async throws -> HTTPURLResponse {
+        var req = URLRequest(url: URL(string: "\(todoAppURL)\(path)")!)
+        req.httpMethod = method
+        req.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONEncoder().encode(body)
+        }
+        let (_, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.httpError(statusCode: 0)
+        }
+        return http
+    }
+
+    /// 今日のTODOへ送り、shelf 側はアーカイブする。todo に作ったタスクの id を返す（取り消しで消すため）。
+    /// id は (タスク, 日付) から決める（Web と同じ作り方）ので、押し直し・二重タップでも todo には1件しか入らない
+    func moveTaskToToday(id: String, title: String) async throws -> String {
         let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)  // 和暦の端末でも西暦の日付にする
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.timeZone = TimeZone(identifier: "Asia/Tokyo")
         let today = formatter.string(from: Date())
+        let todoId = Self.moveIdempotencyId(taskId: id, date: today)
 
-        req.httpBody = try JSONEncoder().encode(["title": title, "date": today])
-
-        let (_, response) = try await URLSession.shared.data(for: req)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            let http = response as? HTTPURLResponse
-            throw APIError.httpError(statusCode: http?.statusCode ?? 0)
+        let http = try await todoRequest("/todos", method: "POST", body: ["id": todoId, "title": title, "date": today])
+        guard (200...299).contains(http.statusCode) else {
+            throw APIError.httpError(statusCode: http.statusCode)
         }
 
         // Shelf側でアーカイブ（サーバーも同じ処理をするが、iOS版はサーバーAPIを呼ぶ）
         _ = try await request("/tasks/\(id)/move-to-today", method: "POST")
+        return todoId
+    }
+
+    /// todo のタスクを消す。もう無い（404）なら消せたものとみなす
+    func deleteTodo(id: String) async throws {
+        let http = try await todoRequest("/todos/\(id)", method: "DELETE")
+        guard (200...299).contains(http.statusCode) || http.statusCode == 404 else {
+            throw APIError.httpError(statusCode: http.statusCode)
+        }
+    }
+
+    /// (タスクID, 日付) から決まる UUID。Web（apps/shelf/web/src/App.tsx の moveIdempotencyId）と同じ作り方で、
+    /// 同じタスクを同じ日に送れば、どちらから送っても todo の冪等キーが一致する
+    static func moveIdempotencyId(taskId: String, date: String) -> String {
+        var b = Array(SHA256.hash(data: Data("move:\(taskId):\(date)".utf8)).prefix(16))
+        b[6] = (b[6] & 0x0f) | 0x40
+        b[8] = (b[8] & 0x3f) | 0x80
+        let hex = b.map { String(format: "%02x", $0) }.joined()
+        let c = Array(hex)
+        return [c[0..<8], c[8..<12], c[12..<16], c[16..<20], c[20..<32]].map { String($0) }.joined(separator: "-")
     }
 
     // MARK: - Archive
@@ -205,8 +241,14 @@ actor APIClient {
         return try decoder.decode([ArchivedTask].self, from: data)
     }
 
-    func restoreTask(id: String) async throws -> Task {
-        let data = try await request("/tasks/\(id)/restore", method: "POST")
+    /// アーカイブから戻す。既定は元のセクションの末尾、inPlace はアーカイブ前の位置のまま（今日へ移動の取り消し用）
+    func restoreTask(id: String, inPlace: Bool = false) async throws -> Task {
+        let data: Data
+        if inPlace {
+            data = try await request("/tasks/\(id)/restore", method: "POST", body: ["in_place": true])
+        } else {
+            data = try await request("/tasks/\(id)/restore", method: "POST")
+        }
         return try decoder.decode(Task.self, from: data)
     }
 

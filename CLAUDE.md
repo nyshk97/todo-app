@@ -111,6 +111,8 @@ docs/
 - todo（今日やるタスク管理）の補完アプリ
 - タスクに「完了」の概念はない。アクションは「移動」か「削除」
 - todo へのタスク移動機能あり（API 経由で POST → shelf から削除）
+  - 送った直後のトーストの「元に戻す」（6 秒）で取り消せる。shelf を `POST /tasks/:id/restore` の `in_place: true` で元のセクション・元の並び順に戻してから、todo を `DELETE /todos/:id` する（この順なら途中で失敗しても両方から消えることはない）。todo の id は (タスク, 日付) から決まる冪等キーで、Web（`App.tsx` の `moveIdempotencyId`）と iOS（`APIClient.moveIdempotencyId`）は同じ作り方。片方を変えたらもう片方も直す
+  - Backlog のタスクの詳細には「Shelfへ」（1 回で Shelf のセクションなしへ）を出し、「今日のTODOへ」は移動のボタンから離して右端に置く。iOS の確認ダイアログは外した。Backlog から Shelf へ戻すつもりで今日へ送ってしまう押し間違いがあったため（2026-11-15）
 - ナビゲーションの起点は右下の FAB メニューだけ（タブバーは廃止済み）。メイン画面「Shelf」が全画面で、Backlog / Recurring / Archive は FAB から遷移する。Backlog / Archive の使用頻度が Shelf の数 % しかなかったための構成なので、画面や導線を足すときもタブバーを戻さず FAB に載せる
 
 ## Recurring（繰り返しタスク）
@@ -175,7 +177,7 @@ docs/
 
 ## プロジェクト名のハードコード
 
-- コード内で `p.name === "Shelf"`, `"Backlog"`, `"Archive"`, `"Recurring"` などプロジェクト名の完全一致で表示制御している箇所がある（Web: App.tsx, Fab.tsx, lib/recurrence.ts / iOS: ContentView.swift, RecurringView.swift の `Recurrence.projectName`）。**`"Shelf"` と `"Recurring"` は API の cron（`apps/shelf/api/src/lib/recurrence.ts`）とテストも名前で引く**
+- コード内で `p.name === "Shelf"`, `"Backlog"`, `"Archive"`, `"Recurring"` などプロジェクト名の完全一致で表示制御している箇所がある（Web: App.tsx, Fab.tsx, TaskDetail.tsx, lib/recurrence.ts / iOS: ShelfViewModel.swift の `shelfProject`・`backlogProject`, ContentView.swift, RecurringView.swift の `Recurrence.projectName`）。**`"Shelf"` と `"Recurring"` は API の cron（`apps/shelf/api/src/lib/recurrence.ts`）とテストも名前で引く**
 - プロジェクト名を変更する場合、コード変更 → デプロイ → DB リネームの順で行うか、同時に反映すること
 
 ## Web のキャッシュ層（TanStack Query）

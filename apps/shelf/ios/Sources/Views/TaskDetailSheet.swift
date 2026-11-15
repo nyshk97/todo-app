@@ -13,7 +13,8 @@ struct TaskDetailSheet: View {
     @State private var selectedDate = Date()
     @State private var showMoveSheet = false
     @State private var showDeleteConfirm = false
-    @State private var showMoveToTodayConfirm = false
+    /// 「Shelfへ」「今日のTODOへ」を送っている間。二度押しで2回送らないように止める
+    @State private var isSending = false
     @State private var comments: [Comment] = []
     @State private var newCommentText = ""
     @State private var selectedPhotos: [PhotosPickerItem] = []
@@ -78,17 +79,6 @@ struct TaskDetailSheet: View {
                 }
             }
             Button("キャンセル", role: .cancel) {}
-        }
-        .alert("今日のTODOに移動しますか？", isPresented: $showMoveToTodayConfirm) {
-            Button("移動") {
-                Swift.Task {
-                    await viewModel.moveTaskToToday(task)
-                    onDismiss()
-                }
-            }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("「\(task.title)」を今日のTODOに移動します")
         }
         .sheet(isPresented: $showMoveSheet) {
             MoveTaskSheet(viewModel: viewModel, task: task, onDismiss: {
@@ -313,34 +303,69 @@ struct TaskDetailSheet: View {
 
     // MARK: - Move
 
+    /// Backlog のタスクにだけ、Shelf へ1回で戻すボタンを出す。
+    /// 「移動」→一覧から Shelf を選ぶ、の途中で同じ行の「今日のTODOへ」を押してしまうことがあったため
+    private var shelfDestination: Project? {
+        guard task.projectId == viewModel.backlogProject?.id else { return nil }
+        return viewModel.shelfProject
+    }
+
     private var moveSection: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
+            if let shelf = shelfDestination {
+                Button {
+                    send { await viewModel.moveTask(task, toProjectId: shelf.id, sectionId: nil) }
+                } label: {
+                    Label("Shelfへ", systemImage: "arrow.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.bgPanel)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Theme.textPrimary, in: Capsule())
+                        .opacity(network.isOnline ? 1 : 0.4)
+                }
+                .disabled(!network.isOnline || isSending)
+            }
+
             Button {
                 showMoveSheet = true
             } label: {
-                Label("移動", systemImage: "arrow.right.arrow.left")
+                Label(shelfDestination == nil ? "移動" : "ほかへ", systemImage: "arrow.right.arrow.left")
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
             }
-            .disabled(!network.isOnline)
+            .disabled(!network.isOnline || isSending)
 
+            // 「今日のTODOへ」は移動のボタンから離して右端に置く。押し間違えても送ったあとのトーストで元に戻せる
             Spacer()
 
             // Recurring の元のタスクは毎朝の複製の元なので、今日のTODOへは複製のほうから送る
             if !isRecurring {
                 Button {
-                    showMoveToTodayConfirm = true
+                    send { await viewModel.moveTaskToToday(task) }
                 } label: {
                     Label("今日のTODOへ", systemImage: "arrow.up.forward")
                         .font(.subheadline)
                         .foregroundStyle(Theme.green)
                 }
-                .disabled(!network.isOnline)
+                .disabled(!network.isOnline || isSending)
             }
         }
+        .lineLimit(1)
         .padding(12)
         .background(Theme.bgSurface)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// タスクをこの画面の外へ送って、シートを閉じる
+    private func send(_ operation: @escaping () async -> Void) {
+        guard !isSending else { return }
+        isSending = true
+        Swift.Task {
+            await operation()
+            isSending = false
+            onDismiss()
+        }
     }
 
     // MARK: - Comments

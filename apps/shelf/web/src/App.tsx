@@ -9,7 +9,7 @@ import {
 } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Project, Task, Section, UpcomingTask } from "@todo-shelf/shared";
-import { api, recordSlowRequest } from "./lib/api";
+import { api, ApiError, recordSlowRequest } from "./lib/api";
 import { Header } from "./components/Header";
 import { Fab } from "./components/Fab";
 import { ProjectView } from "./components/ProjectView";
@@ -45,13 +45,45 @@ async function moveIdempotencyId(taskId: string, date: string): Promise<string> 
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+const TODO_APP_URL = import.meta.env.VITE_TODO_APP_API_URL ?? "http://localhost:8788";
+const TODO_APP_SECRET = import.meta.env.VITE_API_SECRET ?? "";
+
+/** todo の API を直接叩く。遅延調査用に、1秒超・失敗したものを slow-requests に残す */
+async function todoFetch(method: string, path: string, body?: unknown): Promise<Response> {
+  const start = performance.now();
+  const record = (status: number | string) =>
+    recordSlowRequest({
+      at: new Date().toISOString(),
+      method,
+      path: `todo-app:${path}`,
+      ms: Math.round(performance.now() - start),
+      status,
+    });
+  let res: Response;
+  try {
+    res = await fetch(`${TODO_APP_URL}${path}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        Authorization: `Bearer ${TODO_APP_SECRET}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    record("network-error");
+    throw e;
+  }
+  if (performance.now() - start > 1000) record(res.status);
+  return res;
+}
+
 function Shell() {
   const { projectId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const { showToast } = useToast();
+  const { showToast, showNotice } = useToast();
 
   const isArchive = location.pathname === "/archive";
 
@@ -118,48 +150,16 @@ function Shell() {
     const task = selectedTask;
     if (!task) return;
 
-    const todoAppUrl = import.meta.env.VITE_TODO_APP_API_URL ?? "http://localhost:8788";
-    const todoAppSecret = import.meta.env.VITE_API_SECRET ?? "";
     const today = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     try {
-      const idempotencyId = await moveIdempotencyId(task.id, today);
-      const start = performance.now();
-      let res: Response;
-      try {
-        res = await fetch(`${todoAppUrl}/todos`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${todoAppSecret}`,
-          },
-          body: JSON.stringify({
-            id: idempotencyId,
-            title: task.section_id
-              ? `[${allSections.find((s) => s.id === task.section_id)?.name}] ${task.title}`
-              : task.title,
-            date: today,
-          }),
-        });
-      } catch (e) {
-        recordSlowRequest({
-          at: new Date().toISOString(),
-          method: "POST",
-          path: "todo-app:/todos",
-          ms: Math.round(performance.now() - start),
-          status: "network-error",
-        });
-        throw e;
-      }
-      const ms = Math.round(performance.now() - start);
-      if (ms > 1000) {
-        recordSlowRequest({
-          at: new Date().toISOString(),
-          method: "POST",
-          path: "todo-app:/todos",
-          ms,
-          status: res.status,
-        });
-      }
+      const todoId = await moveIdempotencyId(task.id, today);
+      const res = await todoFetch("POST", "/todos", {
+        id: todoId,
+        title: task.section_id
+          ? `[${allSections.find((s) => s.id === task.section_id)?.name}] ${task.title}`
+          : task.title,
+        date: today,
+      });
       if (!res.ok) {
         throw new Error("Failed to create todo in todo-app");
       }
@@ -168,9 +168,35 @@ function Shell() {
       setSelectedTask(null);
       invalidateTaskQueries();
       queryClient.invalidateQueries({ queryKey: ["archived"] });
+      showNotice(`「${task.title}」を今日のTODOへ移動しました`, {
+        label: "元に戻す",
+        onClick: () => handleUndoMoveToToday(task.id, todoId),
+      });
     } catch {
       // 冪等IDにより、途中まで成功していてもリトライで二重登録にはならない
       showToast("今日のTODOへの移動に失敗しました", () => handleMoveToToday(id));
+    }
+  };
+
+  // 「今日のTODOへ移動」の取り消し。shelf を元の位置に戻してから todo を消す
+  // （この順なら途中で失敗しても「両方から消えた」にはならず、悪くても両方に残る）。
+  // 再試行で、戻し済み（restore の 400）・削除済み（todo の 404）に当たっても先へ進む
+  const handleUndoMoveToToday = async (taskId: string, todoId: string) => {
+    try {
+      try {
+        await api.post(`/tasks/${taskId}/restore`, { in_place: true });
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 400)) throw e;
+      }
+      invalidateTaskQueries();
+      queryClient.invalidateQueries({ queryKey: ["archived"] });
+
+      const res = await todoFetch("DELETE", `/todos/${todoId}`);
+      if (!res.ok && res.status !== 404) {
+        throw new Error("Failed to delete todo in todo-app");
+      }
+    } catch {
+      showToast("元に戻せませんでした", () => handleUndoMoveToToday(taskId, todoId));
     }
   };
 

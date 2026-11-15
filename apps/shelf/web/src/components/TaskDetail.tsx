@@ -60,7 +60,7 @@ export function TaskDetail({
   const [submitting, setSubmitting] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ url: string; alt: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { showToast } = useToast();
+  const { showToast, showNotice } = useToast();
 
   useEffect(() => {
     if (!previewImage) return;
@@ -213,7 +213,19 @@ export function TaskDetail({
     onUpdate(updated);
     setShowMoveUI(false);
     onClose();
+    // ほかのプロジェクトへ送ると今の画面から消えるので、どこへ行ったかを出す
+    const destination = projects.find((p) => p.id === projectId);
+    if (projectId !== task.project_id && destination) {
+      showNotice(`「${updated.title}」を${destination.name}へ移動しました`);
+    }
   };
+
+  // Backlog のタスクにだけ、Shelf へ1回で戻すボタンを出す。
+  // 「移動」→一覧から Shelf を選ぶ、の途中で隣の「今日のTODOへ移動」を押してしまうことがあったため
+  const shelfDestination =
+    projects.find((p) => p.id === task.project_id)?.name === "Backlog"
+      ? projects.find((p) => p.name === "Shelf")
+      : undefined;
 
   const status = getDueDateStatus(task.due_date);
 
@@ -382,11 +394,28 @@ export function TaskDetail({
         {!readOnly && (
           <div style={{
             display: "flex",
+            alignItems: "center",
             gap: 8,
             marginBottom: 20,
             paddingBottom: 16,
             borderBottom: "1px solid var(--border-subtle)",
           }}>
+            {shelfDestination && (
+              <button
+                onClick={() => handleMove(shelfDestination.id, null)}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid transparent",
+                  background: "var(--text-primary)",
+                  color: "var(--bg-panel)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                Shelfへ
+              </button>
+            )}
             <button
               onClick={() => setShowMoveUI(!showMoveUI)}
               style={{
@@ -399,8 +428,10 @@ export function TaskDetail({
                 fontWeight: 510,
               }}
             >
-              移動
+              {shelfDestination ? "ほかへ移動…" : "移動"}
             </button>
+            {/* 「今日のTODOへ移動」は移動のボタンから離して右側に置く */}
+            <span style={{ flex: 1 }} />
             {!recurring && <button
               onClick={() => onMoveToToday(task.id)}
               style={{
@@ -415,10 +446,10 @@ export function TaskDetail({
             >
               今日のTODOへ移動
             </button>}
+            {!recurring && <span style={{ width: 1, height: 16, background: "var(--border-standard)" }} />}
             <button
               onClick={() => { onDelete(task.id); onClose(); }}
               style={{
-                marginLeft: "auto",
                 padding: "4px 10px",
                 borderRadius: "var(--radius-md)",
                 border: "none",

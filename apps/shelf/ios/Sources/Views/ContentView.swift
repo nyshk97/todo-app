@@ -120,7 +120,7 @@ struct ContentView: View {
     }
 
     private var backlogProject: Project? {
-        viewModel.projects.first(where: { $0.name == "Backlog" })
+        viewModel.backlogProject
     }
 
     private var backlogUpcomingCount: Int {

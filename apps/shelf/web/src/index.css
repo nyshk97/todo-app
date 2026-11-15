@@ -104,3 +104,9 @@ input, textarea {
 .due-date-field input::-webkit-calendar-picker-indicator {
   display: none;
 }
+
+/* トースト（お知らせ）の残り時間のバー（Toast.tsx） */
+@keyframes toast-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
