@@ -3,6 +3,7 @@
 # 両製品にまたがるタスク（generate = 3つの Xcode プロジェクト生成）はプレフィックスなし。
 # todo  = 今日やるタスク管理（apps/todo/{api,ios,macos}）
 # shelf = あとでやるタスク管理（apps/shelf/{api,ios,web}）
+# capture = 声の一言を todo・shelf・shoplist に振り分ける Worker（apps/capture/api）
 
 # ---------------- todo ----------------
 
@@ -109,3 +110,21 @@ run = 'bash scripts/install-ios-device.sh shelf "$usage_device"'
 description = "shelf: iOS アプリをビルドして Tailscale 越しの OTA で配る（外出先でも iPhone の Safari から入る。1 つ前の版にも戻せる）"
 # 配る仕組みは nyshk97/ios-ota（brew 'nyshk97/tap/ios-ota'。mini で）
 run = 'bash scripts/generate-projects.sh >/dev/null && ios-ota publish shelf --project apps/shelf/ios/Shelf.xcodeproj --scheme Shelf --title "Shelf iOS"'
+
+# ---------------- capture ----------------
+
+[tasks."capture:dev"]
+description = "capture: API ローカル開発サーバー起動（行き先の API は wrangler dev で立てたものに届く）"
+run = "cd apps/capture/api && npm run dev"
+
+[tasks."capture:test"]
+description = "capture: API テスト実行"
+run = "cd apps/capture/api && npm test"
+
+[tasks."capture:deploy"]
+description = "capture: API を本番にデプロイ"
+run = "cd apps/capture/api && npx wrangler deploy"
+
+[tasks."capture:deploy:migrate"]
+description = "capture: 本番 DB にマイグレーション適用"
+run = "cd apps/capture/api && npx wrangler d1 migrations apply capture-db --remote"

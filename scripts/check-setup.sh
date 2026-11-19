@@ -75,6 +75,12 @@ check apps/shelf/web/.env.production "本番デプロイ用の VITE_* 変数" \
   VITE_API_URL VITE_API_SECRET VITE_TODO_APP_API_URL
 
 echo
+echo "capture"
+check apps/capture/api/.dev.vars "API ローカル開発用のシークレット" \
+  "既存環境からコピー（ANTHROPIC_API_KEY は共有の sandbox のキー。本番の値は wrangler secret にだけある）" \
+  CAPTURE_SECRET TODO_API_SECRET SHELF_API_SECRET SHOPLIST_API_SECRET ANTHROPIC_API_KEY
+
+echo
 echo "== 補足 =="
 echo "  Secrets.swift（iOS 3つ）は .env があれば scripts/generate-projects.sh が生成するのでコピー不要"
 echo "  node_modules は npm ci で用意する"

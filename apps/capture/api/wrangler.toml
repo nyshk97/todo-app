@@ -1,0 +1,40 @@
+name = "capture-api"
+main = "src/index.ts"
+compatibility_date = "2026-07-01"
+
+# Workers Logs を残す（振り分けの失敗・AI の時間を遡れるように）
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "capture-db"
+database_id = "788d65c1-e4be-4cf1-9de6-afb478848375"
+migrations_dir = "migrations"
+
+# 行き先の3つの API。同じアカウントの Worker なので公開 URL を通さず直接呼ぶ
+[[services]]
+binding = "TODO_API"
+service = "todo-app-api"
+
+[[services]]
+binding = "SHELF_API"
+service = "todo-shelf-api"
+
+[[services]]
+binding = "SHOP_API"
+service = "shoplist-api"
+
+[vars]
+# shelf に入れるときの Shelf プロジェクト（セクションなしに入れる）
+SHELF_PROJECT_ID = "ccec05e5-a890-4665-8dc8-d50be94eab45"
+CLAUDE_MODEL = "claude-opus-5-5"
+# AI の返事をこれ以上待たずに原文で入れる（ミリ秒）
+AI_TIMEOUT_MS = "8000"
+
+# secrets（wrangler secret put）:
+#   CAPTURE_SECRET       ショートカット等から capture への認証
+#   TODO_API_SECRET      todo の API_SECRET
+#   SHELF_API_SECRET     shelf の API_SECRET（本番は todo と同じ値）
+#   SHOPLIST_API_SECRET  shoplist の API_SECRET
+#   ANTHROPIC_API_KEY    無ければ AI を使わずに原文で入れる
