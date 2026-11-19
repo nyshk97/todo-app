@@ -28,9 +28,10 @@ service = "shoplist-api"
 [vars]
 # shelf に入れるときの Shelf プロジェクト（セクションなしに入れる）
 SHELF_PROJECT_ID = "ccec05e5-a890-4665-8dc8-d50be94eab45"
-CLAUDE_MODEL = "claude-opus-5-5"
-# AI の返事をこれ以上待たずに原文で入れる（ミリ秒）
-AI_TIMEOUT_MS = "8000"
+# 速さと費用で Haiku（2026-11-19 に Opus 5.5 と10例で比べて結果が同じ、AI の時間は中央値 1.3 秒 vs 2.3 秒）
+CLAUDE_MODEL = "claude-haiku-5-5"
+# AI の返事をこれ以上待たずに原文で入れる（ミリ秒）。本番の Haiku は中央値 1.7 秒・最大 2.2 秒（2026-11-19）
+AI_TIMEOUT_MS = "5000"
 
 # secrets（wrangler secret put）:
 #   CAPTURE_SECRET       ショートカット等から capture への認証
