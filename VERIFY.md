@@ -514,6 +514,7 @@ sleep 4 && xcrun simctl io $UDID screenshot /tmp/shelf.png  # 起動画面を目
   - 純粋な関数（`keyword.test.ts`・`capture.test.ts`）: 型の判定・日付の表・振り分けの決まり（型の上書き、日付のshelfへの回し、shoplistだけ分割、一部失敗の返事）
   - 通し（`api.test.ts`）: `wrangler deploy --dry-run`のバンドルをMiniflare（workerd）で動かし、AI（`outboundService`）と3つのAPI（`serviceBindings`に関数）を差し替える。認証・AIへのリクエストの形（`effort`・`format`・Haikuなら`thinking: disabled`）・D1の記録・AIの500／時間切れ／refusal／キーなし・行き先の全部失敗（502）を見る。本番と同じバンドルなので、SDKがworkerdで動くかもここでわかる
 - 型の変更（`tsc --noEmit`）: `cd apps/capture/api && npx tsc --noEmit`
+- プロンプト・モデルを変えたら: `mise run capture:eval`（`scripts/eval-routing.ts`の例文を本物のClaudeに2回ずつ通す。`mise run capture:eval -- 3 claude-opus-5-5`で回数とモデルを変えられる）。最後の行が`NG 0/…`ならpass。NGの行にAIの理由が出る
 
 ### deploy 後の本番 smoke
 

@@ -149,3 +149,17 @@ python3 apps/capture/shortcut/build-shortcut.py --out "$d/マイリスト.shortc
 /usr/bin/open -a Shortcuts "$d/マイリスト.shortcut"
 echo "取り込んだら消す: /bin/rm -P \\"$d/マイリスト.shortcut\\" && rmdir \\"$d\\""
 '''
+
+[tasks."capture:eval"]
+description = "capture: 振り分けのプロンプトを本物の Claude（共有の sandbox のキー）に例文で通して、期待どおりかを見る（行き先には何も入れない）。プロンプト・モデルを変えたら回す"
+usage = '''
+arg "[runs]" help="例文ごとに何回送るか" default="2"
+arg "[model]" help="モデル" default="claude-haiku-5-5"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+cd apps/capture/api
+npx esbuild scripts/eval-routing.ts --bundle --platform=node --format=esm --outfile=dist/eval-routing.mjs --log-level=warning
+node dist/eval-routing.mjs "$usage_runs" "$usage_model"
+'''
