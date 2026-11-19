@@ -3,10 +3,11 @@
 
   音声入力（日本語）→ capture の POST /capture → 返事の message を表示（Siri から呼べば読み上げ）
 
-  python3 apps/capture/shortcut/build-shortcut.py --secret-file <CAPTURE_SECRET の入ったファイル> --out <出力先.shortcut>
+  python3 apps/capture/shortcut/build-shortcut.py --out <出力先.shortcut>   （mise run capture:shortcut）
 
-- 秘密はファイルから読む（コマンド引数・リポジトリに載せない）。出力したファイルには秘密が入るので、
-  iPhone に取り込んだら消す
+- 秘密は apps/capture/api/.env の CAPTURE_SECRET（git 管理外）から読む。--secret-file で値だけのファイルも渡せる。
+  コマンド引数・リポジトリには載せない。出力したファイルには秘密が入るので、取り込んだら消す
+- mini で取り込めば iCloud で iPhone に同期される（iPhone を触らなくてよい。2026-11-19 に確認）
 - --test-text を付けると、音声入力の代わりにその文を送るテスト版を作る（mac で `shortcuts run` して確かめる用）
 - 署名は `shortcuts sign --mode anyone`（mac の /usr/bin/shortcuts）
 """
@@ -18,6 +19,7 @@ import sys
 import tempfile
 import uuid
 
+ENV_FILE = os.path.join(os.path.dirname(__file__), "..", "api", ".env")
 URL = "https://capture-api.d0ne1s-todo.workers.dev/capture"
 
 
@@ -123,12 +125,18 @@ def build(secret, test_text=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--secret-file", required=True)
+    ap.add_argument("--secret-file", help="値だけのファイル。省くと apps/capture/api/.env の CAPTURE_SECRET")
     ap.add_argument("--out", required=True, help="署名済みの .shortcut の出力先（ファイル名がショートカットの名前になる）")
     ap.add_argument("--test-text")
     args = ap.parse_args()
 
-    secret = open(args.secret_file).read().strip()
+    if args.secret_file:
+        secret = open(args.secret_file).read().strip()
+    else:
+        secret = ""
+        for line in open(ENV_FILE):
+            if line.startswith("CAPTURE_SECRET="):
+                secret = line.split("=", 1)[1].strip().strip('"').strip("'")
     if len(secret) < 32:
         sys.exit("CAPTURE_SECRET が短すぎます")
 

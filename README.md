@@ -1,9 +1,10 @@
 # Todo App
 
-個人用タスク管理のモノレポ。2 つのプロダクトを含む。
+個人用タスク管理のモノレポ。3つのプロダクトを含む。
 
 - **todo** — [DayTask](https://apps.apple.com/jp/app/daytask-seize-your-day/id6760099687) にインスパイアされた「今日やること」の管理（iOS / macOS / API）
 - **shelf** — Todoist 代替。「今すぐやらないけど忘れたくないこと」の置き場（iOS / Web / API）。todo へタスクを移動できる
+- **capture** — 声で言った一言をtodo・shelf・買い物リスト（別リポジトリのshoplist）に振り分けるWorker（API）。Apple Watchのショートカット「マイリスト」から呼ぶ
 
 ## スクリーンショット
 
@@ -19,6 +20,8 @@
 | shelf | API | Hono + Cloudflare Workers + D1 + R2 | `apps/shelf/api/` |
 | shelf | iOS アプリ | SwiftUI | `apps/shelf/ios/` |
 | shelf | Web | React + Vite (Cloudflare Pages) | `apps/shelf/web/` |
+| capture | API | Hono + Cloudflare Workers + D1 + Claude API | `apps/capture/api/` |
+| capture | ショートカット | 「マイリスト」を作って署名するスクリプト | `apps/capture/shortcut/` |
 
 共有型定義は `packages/todo-shared/`（`@todo-app/shared`）と `packages/shelf-shared/`（`@todo-shelf/shared`）。
 
@@ -39,6 +42,11 @@
 - ドラッグ&ドロップでのセクション間移動と並び替え
 - todo への「今日やる」移動
 - iOS のオフライン対応
+
+### capture
+
+- 文の先頭の型（「今日」「シェルフ」「買い物リスト」）があれば型の行き先、無ければClaude（Haiku）が行き先・題・期日・分割を決める
+- AIが使えないときは言ったまま入れる。1回ごとにD1に記録する
 
 ## macOS アプリのインストール
 

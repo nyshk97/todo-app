@@ -1,6 +1,6 @@
 # 動作確認手順
 
-このリポジトリは todo（今日やるタスク）と shelf（あとでやるタスク）の 2 プロダクトを含む。
+このリポジトリは todo（今日やるタスク）と shelf（あとでやるタスク）と capture（声の一言の振り分け）の 3 プロダクトを含む。
 変更したプロダクトの手順だけを選んで実行する。
 
 > **次回デプロイ時の申し送り（2026-08-01 のモノレポ統合）**
@@ -503,3 +503,33 @@ sleep 4 && xcrun simctl io $UDID screenshot /tmp/shelf.png  # 起動画面を目
 ### オフライン回帰確認
 
 一度オンラインで読み込んで cache を作った後、機内モードで一覧が表示されること、タスク追加・削除・タイトル更新が即時反映され未同期表示になること、オンライン復帰後に同期されることを確認する。コメント/添付/due date/移動/並び替え/プロジェクト・セクション操作はオフライン中に操作できないことを確認する。
+
+---
+
+# capture（`apps/capture/`）
+
+## API
+
+- テスト実行: `mise run capture:test`（`apps/capture/api`のvitest）。2段になっている
+  - 純粋な関数（`keyword.test.ts`・`capture.test.ts`）: 型の判定・日付の表・振り分けの決まり（型の上書き、日付のshelfへの回し、shoplistだけ分割、一部失敗の返事）
+  - 通し（`api.test.ts`）: `wrangler deploy --dry-run`のバンドルをMiniflare（workerd）で動かし、AI（`outboundService`）と3つのAPI（`serviceBindings`に関数）を差し替える。認証・AIへのリクエストの形（`effort`・`format`・Haikuなら`thinking: disabled`）・D1の記録・AIの500／時間切れ／refusal／キーなし・行き先の全部失敗（502）を見る。本番と同じバンドルなので、SDKがworkerdで動くかもここでわかる
+- 型の変更（`tsc --noEmit`）: `cd apps/capture/api && npx tsc --noEmit`
+
+### deploy 後の本番 smoke
+
+```bash
+mise run capture:smoke                                   # 代表の6例（型・AI・日付・分割）
+mise run capture:smoke -- "買い物リスト、テスト用の牛乳"   # 文を指定
+```
+
+- 秘密は`apps/capture/api/.env`（`CAPTURE_SECRET`）・`apps/todo/ios/.env`・`~/shoplist/apps/ios/.env`から読む（値は出さない）
+- 最初に秘密違いで`401`、そのあと各文の`message`・`method`・`destination`・`items`を出し、**入った項目をIDで消す**。本物のリストに一瞬入る（iPhoneのウィジェットにも届く）
+- pass: 全部`[200]`で、行き先・題・期日が期待どおり（「明日歯医者に電話」→ Shelfに明日の期日、「牛乳と卵とバナナ」→ 買い物リストに3件）。`method=fallback`が出たらAIが落ちている → 記録の`ai_error`を見る
+- 記録を見る: `cd apps/capture/api && npx wrangler d1 execute capture-db --remote --command "SELECT created_at, text, method, destination, ai_ms, ai_error FROM captures ORDER BY created_at DESC LIMIT 10"`
+
+## ショートカット「マイリスト」
+
+- 作り直し（miniで）: `mise run capture:shortcut` → miniのショートカットのアプリの取り込みの画面で「ショートカットを追加」（Stationの`desktop_ax`で`desc:ショートカットを追加`を押せる）。iCloudでiPhoneに同期される。取り込んだら表示された`rm -P`で署名済みファイルを消す
+- 組み立ての確認は、音声入力の代わりに決まった文を送るテスト版で、miniでやる: `python3 apps/capture/shortcut/build-shortcut.py --out <scratchpad>/マイリストのテスト.shortcut --test-text "シェルフ、captureのショートカットのテスト"` → `/usr/bin/open -a Shortcuts <そのファイル>` → 追加 → アプリから実行（初回は送信の確認が`ShortcutsViewService`のダイアログで出る。`desktop_ax`の`app: ShortcutsViewService`で「1度だけ許可」）→「Shelfに「captureのショートカットのテスト」を入れました」が出ればpass。入ったタスクと、テスト版のショートカット（iCloudで全部の端末から消える）を消す
+- 会話のBashからの`shortcuts run`は、送信の確認が出ないまま止まる。使わない
+

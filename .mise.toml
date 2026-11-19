@@ -128,3 +128,24 @@ run = "cd apps/capture/api && npx wrangler deploy"
 [tasks."capture:deploy:migrate"]
 description = "capture: 本番 DB にマイグレーション適用"
 run = "cd apps/capture/api && npx wrangler d1 migrations apply capture-db --remote"
+
+[tasks."capture:smoke"]
+description = "capture: 本番に文を送って振り分けを確かめ、入った項目を消す（省くと代表の例文。本物のリストに一瞬入る）"
+usage = 'arg "[text]" var=#true help="送る文" default=""'
+run = '''
+#!/usr/bin/env bash
+eval "set -- $usage_text"
+args=(); for a in "$@"; do [ -n "$a" ] && args+=("$a"); done
+python3 apps/capture/api/scripts/smoke.py "${args[@]}"
+'''
+
+[tasks."capture:shortcut"]
+description = "capture: ショートカット「マイリスト」を作って mini のショートカットのアプリで開く（追加すると iCloud で iPhone に同期される）"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(mktemp -d)
+python3 apps/capture/shortcut/build-shortcut.py --out "$d/マイリスト.shortcut"
+/usr/bin/open -a Shortcuts "$d/マイリスト.shortcut"
+echo "取り込んだら消す: /bin/rm -P \\"$d/マイリスト.shortcut\\" && rmdir \\"$d\\""
+'''

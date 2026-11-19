@@ -1,11 +1,12 @@
 # 開発メモ
 
-このリポジトリは 2 プロダクトのモノレポ。
+このリポジトリは 3 プロダクトのモノレポ。
 
 - **todo** — 今日やるタスク管理（API / iOS / macOS）
 - **shelf** — 「今すぐやらないけど忘れたくないこと」の置き場（API / iOS / Web）。todo の補完
+- **capture** — 声で言った一言をtodo・shelf・shoplist（別リポジトリ`~/shoplist`）に振り分けるWorker（API）
 
-両者は API 経由で連携する（shelf → todo へのタスク移動）。**API 契約を変える変更は両側を 1 コミットで直せる**のがモノレポ化の狙いなので、片側だけ直して終わりにしない。
+todoとshelfはAPI経由で連携する（shelf → todo へのタスク移動）。captureは3つのAPIを呼ぶだけで、どれのDBにも直接触らない。**API 契約を変える変更は両側を 1 コミットで直せる**のがモノレポ化の狙いなので、片側だけ直して終わりにしない（todoの`POST /todos`・shelfの`POST /tasks`を変えたら、captureの`apps/capture/api/src/destinations.ts`も同じコミットで直す）。
 
 ## セッション開始時の注意
 
@@ -23,6 +24,9 @@ apps/
     api/      Hono + Cloudflare Workers + D1 (SQLite) + R2
     ios/      SwiftUI iOS アプリ
     web/      React + Vite (SPA)、Cloudflare Pages にデプロイ
+  capture/
+    api/      Hono + Cloudflare Workers + D1 + Claude API（振り分け）
+    shortcut/ ショートカット「マイリスト」を作るスクリプト
 packages/
   todo-shared/    todo の共有型定義 (@todo-app/shared)
   shelf-shared/   shelf の共有型定義 (@todo-shelf/shared)
@@ -37,7 +41,7 @@ docs/
 
 ## よく使うコマンド
 
-`.mise.toml` にタスク定義あり。`mise tasks` で一覧表示。タスク名は `todo:` / `shelf:` プレフィックスで製品別に分かれている（両製品にまたがる `generate` だけプレフィックスなし）。
+`.mise.toml` にタスク定義あり。`mise tasks` で一覧表示。タスク名は `todo:` / `shelf:` / `capture:` プレフィックスで製品別に分かれている（両製品にまたがる `generate` だけプレフィックスなし）。
 
 新しい環境で clone したときや「動かない」ときは `bash scripts/check-setup.sh` を先に実行する。git 管理外の `.env` / `.dev.vars` の過不足を一覧し、不足分の用意方法を表示する（値そのものは表示しない）。
 
@@ -203,3 +207,50 @@ docs/
 - 共有シートの「Shelf」は `apps/shelf/ios/ShareExtension/`（`ShelfShareExtension`）。Shelf プロジェクトのセクションなしにタスクを作り、URL はコメントに入れる（2 リクエスト。コメントだけ失敗したら作ったタスクの id を覚えて、押し直しでコメントだけ送る）
 - `struct Section`（Models.swift）が SwiftUI の `Section` を shadow する。`Models.swift` を読み込む View で `Form` の中に `Section { }` を書くと「trailing closure passed to parameter of type 'FormStyleConfiguration'」になるので `SwiftUI.Section` と書く
 - プロジェクト内の `struct Task: Codable`（Models.swift）が Swift 標準の並行処理 `Task` を shadow する。非同期ブロックを起動する時は `Swift.Task { ... }` と修飾すること（素の `Task { ... }` は `Task(from: Decoder)` に解決されて "trailing closure passed to parameter of type 'any Decoder'" エラーになる）
+
+---
+
+# capture（`apps/capture/`）
+
+声で言った一言を、todo（今日やること）・shelf（あとでやること）・shoplist（買う物）のどれかに入れるWorker。入口（今はApple Watchのショートカット「マイリスト」。のちにPebble Index 01・Alexa）とは切り離してあり、どの入口からも同じ`POST /capture`が届く形にしている。計画と経緯は`docs/plans/2026-11-19-1130-capture.md`
+
+## API
+
+- 本番: `https://capture-api.d0ne1s-todo.workers.dev`
+- `POST /capture` `{ text, source? }` → `{ id, message, method, destination, items }`。`message`（「買い物リストに「牛乳」「卵」を入れました」）を入口がそのまま表示・読み上げる。行き先が全部失敗したら502（`message`は返る）
+- 認証: `Authorization: Bearer <CAPTURE_SECRET>`。todo・shelf・shoplistの秘密とは別
+- 行き先の3つのAPIはService Bindings（`TODO_API` / `SHELF_API` / `SHOP_API`）で呼ぶ。同じCloudflareのアカウントなので公開URLを通らない。各APIのBearerはそのまま要る
+
+## 振り分けの決まり
+
+- **型**: 文の先頭の「今日」→ todo、「シェルフ」→ shelf、「買い物リスト」「ショップリスト」→ shoplist。直後に「、」「。」・空白（全角・半角）・カンマ・ピリオドがあるときだけ型にする（「今日中に〜」「今日の夕飯」は型にしない）。`src/keyword.ts`
+- 型があれば行き先は型で決まり、AIは題・期日・分割だけ整える。型が無ければAIが行き先も決める。迷ったらshelf
+- AIの返事の後始末はコードで決まりどおりに直す（`src/capture.ts`の`normalize`）: 過去・不正な日付は捨てる／todoに今日より後の日付が付いたらshelfに期日付きで入れる（todoのAPIは今日・昨日しか受けない）／型「今日」なら日付を言ってもtodoの今日／分けるのはshoplistだけで、todo・shelfに2件以上返ったら言った文1件にまとめ直す
+- shelfはShelfプロジェクト（`SHELF_PROJECT_ID`）のセクションなしに入れる
+- **AIが落ちたら**（キーなし・5秒の時間切れ・refusal・JSONが読めない・APIのエラー）、型の行き先（型が無ければshelf）に原文で入れ、返事に「（AIを使わず、言ったまま入れました）」を付ける
+- AIは`claude-haiku-5-5`（`wrangler.toml`の`CLAUDE_MODEL`。考える処理は切る）。2026-11-19にOpus 5.5と10例で比べて結果が同じで、AIの時間は中央値1.3秒 vs 2.3秒。相対的な日付は、今日から21日分の日付の表（今週／来週・曜日）を渡して選ばせる（`src/date.ts`の`calendarTable`）
+- AIのキーは専用のワークスペース`capture`（月5ドル・2ドル／4ドルで通知）のキー`capture-worker`。開発中（`.dev.vars`）は共有の`sandbox`のキー
+
+## 記録
+
+1回ごとにD1`capture-db`の`captures`に残す（言った文・入口・型・決め方`keyword`/`ai`/`fallback`/`empty`・行き先・作った項目のJSON（題・期日・ID・成否）・AIのモデル・理由・時間・落ちた理由）。声での取り消しは作っていない（各アプリで手で消す）。
+
+```bash
+cd apps/capture/api && npx wrangler d1 execute capture-db --remote --command \
+  "SELECT created_at, text, method, destination, items, ai_ms, ai_error FROM captures ORDER BY created_at DESC LIMIT 20"
+```
+
+## 秘密
+
+- Workerのsecret: `CAPTURE_SECRET`・`TODO_API_SECRET`・`SHELF_API_SECRET`（本番はtodoと同じ値）・`SHOPLIST_API_SECRET`・`ANTHROPIC_API_KEY`。値は会話・ログ・コマンド引数に出さず、`.env`から`wrangler secret bulk` / `secret put`へ標準入力で渡す
+- 本番の`CAPTURE_SECRET`は`apps/capture/api/.env`（git管理外）にも置く。ショートカットを作るのと本番smokeに使う
+- todo・shelf・shoplistのAPIの秘密は変えない（変えるとiOS・macOS・shelfのWeb・Alexaを全部入れ直すことになる）
+
+## ショートカット「マイリスト」
+
+- 中身: 音声入力（日本語）→ デバイスの機種を取得 → `POST /capture`（`text`・`source`）→ `message`を表示。「Apple Watchに表示」はオン。SiriとApple Watchから呼ぶ
+- 作り直すときは**miniで**`mise run capture:shortcut` → miniのショートカットのアプリに出た取り込みの画面で「ショートカットを追加」。**miniとiPhoneはiCloudでショートカットが同期される**ので、iPhoneは触らなくてよい（2026-11-19、iPhoneで取り込んだものが数分でminiに出た）。同じ名前があると置き換えるか聞かれる
+- 署名は`shortcuts sign --mode anyone`（mac）。署名なしのplistは取り込めない
+- **初めて走らせると「“マイリスト”が1個のテキスト項目を“capture-api.d0ne1s-todo.workers.dev”へ送信することを許可しますか?」で止まる**。iPhoneで1回走らせて「常に許可」にしておく（Siri・ウォッチから呼ぶ前に）
+- 会話のBashから`shortcuts run`すると、この確認が画面に出ないまま止まる（captureには届かない）。miniのショートカットのアプリから走らせる
+
