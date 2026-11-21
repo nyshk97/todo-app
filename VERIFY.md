@@ -488,11 +488,11 @@ UI 変更後、実機ビルドを依頼する前にシミュレータで起動�
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-UDID=$(xcrun simctl list devices available | grep "iPhone 17 (" | grep -oE '[0-9A-F-]{36}')
+UDID=$(xcrun simctl list devices available | grep "iPhone Duo (" | grep -oE '[0-9A-F-]{36}')
 xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b
 xcrun simctl install $UDID ~/Library/Developer/Xcode/DerivedData/Shelf-*/Build/Products/Debug-iphonesimulator/Shelf.app
 xcrun simctl launch $UDID com.d0ne1s.shelf
-sleep 4 && xcrun simctl io $UDID screenshot /tmp/shelf.png  # 起動画面を目視
+sleep 4 && xcrun simctl io $UDID screenshot --display=primary /tmp/shelf.png  # 起動画面を目視
 ```
 
 - スクリーンショットにタスク一覧が表示されていれば pass（クラッシュ・空画面なら fail）
