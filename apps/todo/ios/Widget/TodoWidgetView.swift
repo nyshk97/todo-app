@@ -3,9 +3,21 @@ import WidgetKit
 
 struct TodoWidgetView: View {
     let entry: TodoEntry
+    @Environment(\.widgetFamily) private var family
     private var colors: AppColors { Theme.current }
 
+    /// 大（systemLarge）に並べる行数。iPhone の大の高さに合わせた数
+    private static let largeRows = 12
+
     var body: some View {
+        if family == .systemExtraLarge {
+            TodoWidgetWideView(entry: entry)
+        } else {
+            largeBody
+        }
+    }
+
+    private var largeBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerView
                 .padding(.bottom, 8)
@@ -33,7 +45,7 @@ struct TodoWidgetView: View {
                 Spacer()
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(entry.todos) { todo in
+                    ForEach(entry.todos.prefix(Self.largeRows)) { todo in
                         HStack(spacing: 8) {
                             widgetCheckbox(todo.completed)
 

@@ -60,13 +60,14 @@ struct TodoProvider: TimelineProvider {
     private func fetchEntry() async -> TodoEntry {
         do {
             let response = try await WidgetAPIClient.shared.fetchTodos()
-            let todos = response.todos.prefix(12).map { todo in
+            // 何行出すかは大きさごとに表示側で決める（API は未完了 → 完了の順で返す）
+            let todos = response.todos.map { todo in
                 WidgetTodo(id: todo.id, title: todo.title, completed: todo.completed)
             }
             let completedCount = response.todos.filter { $0.completed }.count
             return TodoEntry(
                 date: .now,
-                todos: Array(todos),
+                todos: todos,
                 totalCount: response.todos.count,
                 completedCount: completedCount,
                 errorMessage: nil
@@ -93,7 +94,8 @@ struct TodoWidget: Widget {
         }
         .configurationDisplayName("Today's Tasks")
         .description("今日のタスク一覧を表示します")
-        .supportedFamilies([.systemLarge])
+        // 横長（systemExtraLarge）は iPad だけに出る
+        .supportedFamilies([.systemLarge, .systemExtraLarge])
         .pushHandler(TodoWidgetPushHandler.self)
     }
 }
