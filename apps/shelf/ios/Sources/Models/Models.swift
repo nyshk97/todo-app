@@ -187,6 +187,21 @@ struct UpcomingTask: Codable, Identifiable, Equatable {
     let updatedAt: String
     let projectName: String
 
+    // GET /tasks/upcoming は comment_count を返さない。必須にすると 1 件でもあるだけで読み込み全体が失敗する
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        projectId = try c.decode(String.self, forKey: .projectId)
+        sectionId = try c.decodeIfPresent(String.self, forKey: .sectionId)
+        title = try c.decode(String.self, forKey: .title)
+        dueDate = try c.decodeIfPresent(String.self, forKey: .dueDate)
+        position = try c.decode(Int.self, forKey: .position)
+        commentCount = try c.decodeIfPresent(Int.self, forKey: .commentCount) ?? 0
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        updatedAt = try c.decode(String.self, forKey: .updatedAt)
+        projectName = try c.decode(String.self, forKey: .projectName)
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, title, position
         case projectId = "project_id"
