@@ -127,6 +127,12 @@ docs/
 - 複製・コメント・添付の id は (元のタスク, 回の日付) から決まるので、cron が2回走っても増えない
 - Recurring の元のタスクは「今日へ移動」できない（API が 400、両クライアントともボタンを出さない）。`/tasks/upcoming` からも外してある（Backlog のバッジに混ざらない）
 
+## Backlog の期日
+
+- **同じ毎朝 JST 5:00 の cron が、Recurring の複製のあとに、期日が今日以前の Backlog のタスクを Shelf のセクションなしの先頭へ移す**（2026-11-29 から。`apps/shelf/api/src/lib/dueBacklog.ts` の `moveDueBacklog`）。複製ではなく行そのものを移すので、id・期日・コメント・添付はそのまま。期日の古い順に先頭へ並べる。Backlog のセクションに入っていたものも Shelf ではセクションなし。todo には送らない
+- 期日が過ぎたものも移すので、Backlog に期日切れは翌朝までしか残らない。日中に期日を今日にしたものは翌朝に移る。FAB のバッジ（Backlog の期日が3日以内の件数）は、実質「1〜3日後に来るもの」の数になる
+- 2つの処理はどちらも Shelf の先頭の位置を読んでから書くので、`index.ts` の `runDaily` で並べずに順に走らせる。片方が落ちても、もう片方は走る
+
 ## デプロイ・ビルド
 
 - API: `mise run shelf:deploy`（Cloudflare Workers）
@@ -181,7 +187,7 @@ docs/
 
 ## プロジェクト名のハードコード
 
-- コード内で `p.name === "Shelf"`, `"Backlog"`, `"Archive"`, `"Recurring"` などプロジェクト名の完全一致で表示制御している箇所がある（Web: App.tsx, Fab.tsx, TaskDetail.tsx, lib/recurrence.ts / iOS: ShelfViewModel.swift の `shelfProject`・`backlogProject`, ContentView.swift, RecurringView.swift の `Recurrence.projectName`）。**`"Shelf"` と `"Recurring"` は API の cron（`apps/shelf/api/src/lib/recurrence.ts`）とテストも名前で引く**
+- コード内で `p.name === "Shelf"`, `"Backlog"`, `"Archive"`, `"Recurring"` などプロジェクト名の完全一致で表示制御している箇所がある（Web: App.tsx, Fab.tsx, TaskDetail.tsx, lib/recurrence.ts / iOS: ShelfViewModel.swift の `shelfProject`・`backlogProject`, ContentView.swift, RecurringView.swift の `Recurrence.projectName`）。**`"Shelf"`・`"Recurring"`・`"Backlog"` は API の cron（`apps/shelf/api/src/lib/recurrence.ts`・`dueBacklog.ts`）とテストも名前で引く**
 - プロジェクト名を変更する場合、コード変更 → デプロイ → DB リネームの順で行うか、同時に反映すること
 
 ## Web のキャッシュ層（TanStack Query）

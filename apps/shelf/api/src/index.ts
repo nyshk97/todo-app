@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import type { Bindings } from "./lib/db";
 import { todayJST } from "./lib/db";
 import { materializeRecurring } from "./lib/recurrence";
+import { moveDueBacklog } from "./lib/dueBacklog";
 import { auth } from "./middleware/auth";
 import projects from "./routes/projects";
 import sections from "./routes/sections";
@@ -44,10 +45,25 @@ app.route("/", tasks);
 app.route("/", comments);
 app.route("/", attachments);
 
+/** 片方が落ちても、もう片方は走らせる */
+async function runDaily(env: Bindings, today: string) {
+  try {
+    await materializeRecurring(env, today);
+  } catch (e) {
+    console.error(JSON.stringify({ cron: "recurring", error: String(e) }));
+  }
+  try {
+    await moveDueBacklog(env, today);
+  } catch (e) {
+    console.error(JSON.stringify({ cron: "dueBacklog", error: String(e) }));
+  }
+}
+
 export default {
   fetch: app.fetch,
-  // 毎朝 JST 5:00（wrangler.toml の crons）に、期日が来た Recurring のタスクを Shelf へ複製する
+  // 毎朝 JST 5:00（wrangler.toml の crons）に、期日が来た Recurring のタスクを Shelf へ複製し、
+  // 期日が来た Backlog のタスクを Shelf へ移す。どちらも Shelf の先頭の位置を読んで書くので、並べずに順に走らせる
   async scheduled(_controller: ScheduledController, env: Bindings, ctx: ExecutionContext) {
-    ctx.waitUntil(materializeRecurring(env, todayJST()));
+    ctx.waitUntil(runDaily(env, todayJST()));
   },
 } satisfies ExportedHandler<Bindings>;

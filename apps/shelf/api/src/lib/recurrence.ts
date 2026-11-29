@@ -3,7 +3,7 @@ import type { Bindings } from "./db";
 import { nowJST } from "./db";
 
 export const RECURRING_PROJECT_NAME = "Recurring";
-const MAIN_PROJECT_NAME = "Shelf";
+export const MAIN_PROJECT_NAME = "Shelf";
 
 const REPEAT_UNITS: readonly RepeatUnit[] = ["day", "week", "month", "year"];
 export const MAX_REPEAT_INTERVAL = 999;
