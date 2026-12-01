@@ -5,6 +5,7 @@ import { Miniflare, Response, type Request as MfRequest } from "miniflare";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { execSync } from "node:child_process";
+import { createHmac, randomUUID } from "node:crypto";
 
 const ROOT = path.join(__dirname, "../..");
 const AUTH = { Authorization: "Bearer capture-secret", "Content-Type": "application/json" };
@@ -42,10 +43,26 @@ function aiJson(result: unknown, stop_reason = "end_turn") {
   );
 }
 
+const MIGRATIONS = fs.readdirSync(path.join(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();
+
+async function applyMigrations(db: D1Database, files: string[]) {
+  for (const file of files) {
+    const sql = fs.readFileSync(path.join(ROOT, "migrations", file), "utf8").replace(/--.*$/gm, "");
+    for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) {
+      await db.prepare(stmt).run();
+    }
+  }
+}
+
 async function start(opts: {
   ai?: AiReply;
   apiKey?: string | null;
   failDestination?: "todo" | "shelf" | "shoplist";
+  /** この題の項目は行き先の API が 500 を返す（途中で中身を変えると、再送で通るようにできる） */
+  failTitles?: Set<string>;
+  pebbleSecret?: string | null;
+  /** 当てるマイグレーション（省くと全部） */
+  migrations?: string[];
 }) {
   const calls: Record<"todo" | "shelf" | "shoplist" | "ai", Call[]> = {
     todo: [],
@@ -57,6 +74,7 @@ async function start(opts: {
     const body = (await req.json()) as Record<string, unknown>;
     calls[name].push({ url: req.url, auth: req.headers.get("Authorization"), body });
     if (opts.failDestination === name) return new Response("boom", { status: 500 });
+    if (opts.failTitles?.has(String(body.title ?? body.name))) return new Response("boom", { status: 500 });
     return new Response(JSON.stringify({ id: `${name}-${calls[name].length}`, ...body }), {
       status: 201,
       headers: { "Content-Type": "application/json" },
@@ -73,6 +91,7 @@ async function start(opts: {
     AI_TIMEOUT_MS: "1000",
   };
   if (opts.apiKey !== null) bindings.ANTHROPIC_API_KEY = opts.apiKey ?? "sk-ant-test";
+  if (opts.pebbleSecret !== null) bindings.PEBBLE_WEBHOOK_SECRET = opts.pebbleSecret ?? "pebble-secret";
 
   mf = new Miniflare({
     modules: true,
@@ -95,12 +114,7 @@ async function start(opts: {
   });
 
   const db = await mf.getD1Database("DB");
-  const sql = fs
-    .readFileSync(path.join(ROOT, "migrations/0001_create_captures.sql"), "utf8")
-    .replace(/--.*$/gm, "");
-  for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) {
-    await db.prepare(stmt).run();
-  }
+  await applyMigrations(db, opts.migrations ?? MIGRATIONS);
   return { calls, db };
 }
 
@@ -294,5 +308,264 @@ describe("POST /capture", () => {
     const items = JSON.parse((await records(db))[0].items);
     expect(items[0].ok).toBe(false);
     expect(items[0].error).toMatch(/^500/);
+  });
+});
+
+describe("マイグレーション", () => {
+  it("0001 の記録がある DB に 0002 を当てても読め、ショートカットの記録（delivery_id が NULL）が何件でも入る", async () => {
+    const { db } = await start({ apiKey: null, migrations: MIGRATIONS.slice(0, 1) });
+    await db
+      .prepare(
+        "INSERT INTO captures (id, text, source, method, destination, items, created_at) VALUES ('old', '前からある記録', 'Watch8,4', 'ai', 'shelf', '[]', '2026-11-20 10:00:00')"
+      )
+      .run();
+    await applyMigrations(db, MIGRATIONS.slice(1));
+
+    expect((await capture({ text: "一つ目" })).status).toBe(200);
+    expect((await capture({ text: "二つ目" })).status).toBe(200);
+    const rows = await records(db);
+    expect(rows.map((r) => [r.text, r.delivery_id, r.recorded_at])).toEqual([
+      ["前からある記録", null, null],
+      ["一つ目", null, null],
+      ["二つ目", null, null],
+    ]);
+  });
+});
+
+// ---- POST /pebble（Pebble Index 01 の Webhook）----
+
+type PebbleOpts = {
+  transcription?: string | null;
+  delivery?: string;
+  trigger?: string;
+  /** X-Index-Test: true と test フィールドを付ける（「Send test event」） */
+  test?: boolean;
+  secret?: string;
+  timestamp?: number | string;
+  version?: string | null;
+  /** 署名したあとで本文を書き換える */
+  tamper?: boolean;
+  /** 「Send as JSON」 */
+  json?: boolean;
+  /** 署名を付けない */
+  unsigned?: boolean;
+  recordedAt?: number;
+};
+
+/** 公式アプリ（IndexWebhookApi.kt の buildWebhookMultipartBody・IndexWebhookSigning.kt）と同じ形で作って送る */
+async function pebble(o: PebbleOpts = {}) {
+  const delivery = o.delivery ?? randomUUID();
+  const trigger = o.trigger ?? (o.test ? "test-event" : "single-click-hold");
+  const transcription =
+    o.transcription === undefined ? (o.test ? "Index webhook test event" : "買い物リスト、牛乳") : o.transcription;
+  const recordedAt = o.recordedAt ?? Date.now() - 120_000;
+
+  let body: Buffer;
+  let contentType: string;
+  if (o.json) {
+    const j: Record<string, unknown> = {};
+    if (transcription !== null) j.transcription = transcription;
+    if (o.test) j.test = true;
+    j.recordedAt = recordedAt;
+    j.client = "ring";
+    body = Buffer.from(JSON.stringify(j), "utf8");
+    contentType = "application/json";
+  } else {
+    const boundary = randomUUID();
+    const part = (name: string, value: string) =>
+      `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+    let s = "";
+    if (transcription !== null) s += part("transcription", transcription);
+    if (o.test) s += part("test", "true");
+    s += part("recordedAt", String(recordedAt)) + part("client", "ring") + `--${boundary}--\r\n`;
+    body = Buffer.from(s, "utf8");
+    contentType = `multipart/form-data; boundary=${boundary}`;
+  }
+
+  const timestamp = String(o.timestamp ?? Math.floor(Date.now() / 1000));
+  const prefix = `v1\n${timestamp}\n${delivery}\n${trigger}\n${o.test ? "1" : "0"}\n`;
+  const signature = createHmac("sha256", (o.secret ?? "pebble-secret").trim())
+    .update(Buffer.concat([Buffer.from(prefix, "utf8"), body]))
+    .digest("hex");
+  if (o.tamper) body = Buffer.from(body.toString("utf8").replace("牛乳", "ビール"), "utf8");
+
+  const headers: Record<string, string> = {
+    "Content-Type": contentType,
+    "X-Index-Trigger": trigger,
+    "X-Index-Delivery": delivery,
+  };
+  if (o.version !== null) headers["X-Index-Webhook-Version"] = o.version ?? "1";
+  if (o.test) headers["X-Index-Test"] = "true";
+  if (!o.unsigned) {
+    headers["X-Index-Signature"] = signature;
+    headers["X-Index-Timestamp"] = timestamp;
+  }
+  const res = await mf!.dispatchFetch("http://localhost/pebble", { method: "POST", headers, body });
+  return { status: res.status, json: (await res.json()) as Record<string, any>, delivery };
+}
+
+describe("POST /pebble", () => {
+  it("署名が合えば文字起こしを /capture と同じ処理に通し、入口・delivery・録った時刻を記録する", async () => {
+    const { calls, db } = await start({
+      ai: () => aiJson({ destination: "shoplist", items: [{ title: "牛乳", due_date: null }], reason: "" }),
+    });
+    const recordedAt = Date.UTC(2026, 11, 1, 1, 2, 3); // JST 10:02:03
+    const res = await pebble({ recordedAt });
+    expect(res.status).toBe(200);
+    expect(res.json.message).toBe("買い物リストに「牛乳」を入れました");
+    expect((calls.ai[0].body as any).messages[0].content).toContain("行き先: shoplist（決まり）");
+    expect(calls.shoplist.map((c) => c.body)).toEqual([{ name: "牛乳" }]);
+
+    const [row] = await records(db);
+    expect(row.text).toBe("買い物リスト、牛乳");
+    expect(row.source).toBe("pebble");
+    expect(row.delivery_id).toBe(res.delivery);
+    expect(row.recorded_at).toBe("2026-12-01 10:02:03");
+    expect(row.method).toBe("keyword");
+  });
+
+  it("「Send as JSON」の本文も受ける", async () => {
+    const { calls } = await start({ apiKey: null });
+    const res = await pebble({ json: true, transcription: "シェルフ、本を返す" });
+    expect(res.status).toBe(200);
+    expect(calls.shelf.map((c) => c.body.title)).toEqual(["本を返す"]);
+  });
+
+  it("テストイベントは署名を確かめて 2xx を返し、AI にも行き先にも記録にも入れない", async () => {
+    const { calls, db } = await start({});
+    for (const json of [false, true]) {
+      const res = await pebble({ test: true, json });
+      expect(res.status).toBe(200);
+      expect(res.json.test).toBe(true);
+    }
+    expect(calls.ai.length + calls.todo.length + calls.shelf.length + calls.shoplist.length).toBe(0);
+    expect(await records(db)).toHaveLength(0);
+    // テストでも秘密が違えば 401（アプリの Send test event で秘密の打ち間違いがわかる）
+    expect((await pebble({ test: true, secret: "wrong" })).status).toBe(401);
+  });
+
+  it("同じ delivery の再送は処理せずに 2xx（入れ直さない・AI も呼ばない）", async () => {
+    const { calls, db } = await start({ apiKey: null });
+    const first = await pebble({ delivery: "rec-1" });
+    expect(first.status).toBe(200);
+    const again = await pebble({ delivery: "rec-1" });
+    expect(again.status).toBe(200);
+    expect(again.json.duplicate).toBe(true);
+    expect(again.json.id).toBe(first.json.id);
+    expect(calls.shoplist).toHaveLength(1);
+    expect(await records(db)).toHaveLength(1);
+  });
+
+  it("一部の項目が入れられなければ 502（再送させる）。再送では入れられなかった項目だけ入れ直す", async () => {
+    const failTitles = new Set(["卵"]);
+    const { calls, db } = await start({
+      failTitles,
+      ai: () =>
+        aiJson({
+          destination: "shoplist",
+          items: [
+            { title: "牛乳", due_date: null },
+            { title: "卵", due_date: null },
+          ],
+          reason: "",
+        }),
+    });
+    const first = await pebble({ delivery: "rec-2", transcription: "牛乳と卵" });
+    expect(first.status).toBe(502);
+    expect(first.json.message).toBe("買い物リストに「牛乳」を入れました。「卵」は入れられませんでした");
+    expect(calls.shoplist.map((c) => c.body.name)).toEqual(["牛乳", "卵"]);
+
+    // まだ落ちている間の再送: 卵だけ送り、また 502
+    const second = await pebble({ delivery: "rec-2", transcription: "牛乳と卵" });
+    expect(second.status).toBe(502);
+    expect(calls.shoplist.map((c) => c.body.name)).toEqual(["牛乳", "卵", "卵"]);
+
+    // 行き先が戻ったあとの再送: 卵だけ入り 200。AI は最初の1回だけ
+    failTitles.clear();
+    const third = await pebble({ delivery: "rec-2", transcription: "牛乳と卵" });
+    expect(third.status).toBe(200);
+    expect(third.json.message).toBe("買い物リストに「牛乳」「卵」を入れました");
+    expect(calls.shoplist.map((c) => c.body.name)).toEqual(["牛乳", "卵", "卵", "卵"]);
+    expect(calls.ai).toHaveLength(1);
+
+    const rows = await records(db);
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].items).map((i: any) => [i.title, i.ok])).toEqual([
+      ["牛乳", true],
+      ["卵", true],
+    ]);
+
+    // そのあとの再送は何もしない
+    const fourth = await pebble({ delivery: "rec-2", transcription: "牛乳と卵" });
+    expect(fourth.json.duplicate).toBe(true);
+    expect(calls.shoplist).toHaveLength(4);
+  });
+
+  it("行き先が全部落ちていれば 502 で、本文の message が Recent runs に出る形", async () => {
+    const { db } = await start({ apiKey: null, failDestination: "shoplist" });
+    const res = await pebble({});
+    expect(res.status).toBe(502);
+    expect(res.json.message).toBe("買い物リストに「牛乳」を入れられませんでした（AIを使わず、言ったまま入れました）");
+    expect(await records(db)).toHaveLength(1);
+  });
+
+  it("署名が無い・違う秘密・本文の書き換え・timestamp が5分より前／後は 401 で、何もしない", async () => {
+    const { calls, db } = await start({ apiKey: null });
+    const now = Math.floor(Date.now() / 1000);
+    const cases: [string, PebbleOpts][] = [
+      ["署名なし", { unsigned: true }],
+      ["違う秘密", { secret: "wrong" }],
+      ["本文の書き換え", { tamper: true }],
+      ["6分前", { timestamp: now - 360 }],
+      ["6分後", { timestamp: now + 360 }],
+    ];
+    for (const [label, o] of cases) {
+      const res = await pebble(o);
+      expect([label, res.status]).toEqual([label, 401]);
+      expect(typeof res.json.message).toBe("string");
+    }
+    expect(calls.shoplist).toHaveLength(0);
+    expect(await records(db)).toHaveLength(0);
+  });
+
+  it("4分前の timestamp・前後に空白のある秘密は通る（アプリは秘密の前後の空白を除いて署名する）", async () => {
+    const { calls } = await start({ apiKey: null, pebbleSecret: "  pebble-secret\n" });
+    const res = await pebble({ timestamp: Math.floor(Date.now() / 1000) - 240 });
+    expect(res.status).toBe(200);
+    expect(calls.shoplist).toHaveLength(1);
+  });
+
+  it("版が違う・timestamp の形が違う・長押し以外のジェスチャー・文字起こしなしは 400（再送されない）", async () => {
+    const { calls, db } = await start({ apiKey: null });
+    const cases: [string, PebbleOpts, string][] = [
+      ["版なし", { version: null }, "unsupported version"],
+      ["版2", { version: "2" }, "unsupported version"],
+      ["timestamp の形", { timestamp: "12.5" }, "invalid timestamp"],
+      ["ダブルクリックして長押し", { trigger: "double-click-hold" }, "unsupported trigger"],
+      ["Recording only", { transcription: null }, "no transcription"],
+    ];
+    for (const [label, o, error] of cases) {
+      const res = await pebble(o);
+      expect([label, res.status, res.json.error]).toEqual([label, 400, error]);
+    }
+    expect(calls.shoplist).toHaveLength(0);
+    expect(await records(db)).toHaveLength(0);
+  });
+
+  it("PEBBLE_WEBHOOK_SECRET が未設定なら何を送っても 401", async () => {
+    const { calls } = await start({ apiKey: null, pebbleSecret: null });
+    expect((await pebble({})).status).toBe(401);
+    expect((await pebble({ secret: "" })).status).toBe(401);
+    expect(calls.shoplist).toHaveLength(0);
+  });
+
+  it("/capture の秘密（Bearer）だけでは通らない", async () => {
+    await start({ apiKey: null });
+    const res = await mf!.dispatchFetch("http://localhost/pebble", {
+      method: "POST",
+      headers: { ...AUTH, "X-Index-Webhook-Version": "1" },
+      body: JSON.stringify({ transcription: "牛乳" }),
+    });
+    expect(res.status).toBe(401);
   });
 });

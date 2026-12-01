@@ -139,6 +139,18 @@ args=(); for a in "$@"; do [ -n "$a" ] && args+=("$a"); done
 python3 apps/capture/api/scripts/smoke.py "${args[@]}"
 '''
 
+[tasks."capture:smoke:pebble"]
+description = "capture: 本番の POST /pebble に Pebble のアプリと同じ形で署名して送り（テストイベント・署名なし・違う秘密・文・再送）、入った項目を消す"
+usage = 'arg "[text]" help="送る文（省くと「シェルフ、captureのPebbleのテスト」）" default=""'
+run = '''
+#!/usr/bin/env bash
+if [ -n "$usage_text" ]; then
+  python3 apps/capture/api/scripts/pebble-smoke.py "$usage_text"
+else
+  python3 apps/capture/api/scripts/pebble-smoke.py
+fi
+'''
+
 [tasks."capture:shortcut"]
 description = "capture: ショートカット「マイリスト」を作って mini のショートカットのアプリで開く（追加すると iCloud で iPhone に同期される）"
 run = '''

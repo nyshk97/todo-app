@@ -35,6 +35,7 @@ AI_TIMEOUT_MS = "5000"
 
 # secrets（wrangler secret put）:
 #   CAPTURE_SECRET       ショートカット等から capture への認証
+#   PEBBLE_WEBHOOK_SECRET  Pebble Index 01 の Webhook の署名の秘密（POST /pebble。この入口専用）
 #   TODO_API_SECRET      todo の API_SECRET
 #   SHELF_API_SECRET     shelf の API_SECRET（本番は todo と同じ値）
 #   SHOPLIST_API_SECRET  shoplist の API_SECRET

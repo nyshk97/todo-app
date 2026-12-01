@@ -218,13 +218,14 @@ docs/
 
 # capture（`apps/capture/`）
 
-声で言った一言を、todo（今日やること）・shelf（あとでやること）・shoplist（買う物）のどれかに入れるWorker。入口（今はApple Watchのショートカット「マイリスト」。のちにPebble Index 01・Alexa）とは切り離してあり、どの入口からも同じ`POST /capture`が届く形にしている。計画と経緯は`docs/plans/2026-11-19-1130-capture.md`
+声で言った一言を、todo（今日やること）・shelf（あとでやること）・shoplist（買う物）のどれかに入れるWorker。入口（Apple Watchのショートカット「マイリスト」と、Pebble Index 01（指輪）の「長押しで話す」。のちにAlexa）とは切り離してあり、どの入口から来ても同じ振り分け（`src/run.ts`の`captureAndRecord`）を通る。計画と経緯は`docs/plans/2026-11-19-1130-capture.md`
 
 ## API
 
 - 本番: `https://capture-api.d0ne1s-todo.workers.dev`
 - `POST /capture` `{ text, source? }` → `{ id, message, method, destination, items }`。`message`（「買い物リストに「牛乳」「卵」を入れました」）を入口がそのまま表示・読み上げる。行き先が全部失敗したら502（`message`は返る）
 - 認証: `Authorization: Bearer <CAPTURE_SECRET>`。todo・shelf・shoplistの秘密とは別
+- `POST /pebble`: Pebble Index 01の「長押しで話す」（`X-Index-Trigger: single-click-hold`）のWebhook（Version 1・Transcription only）。下の「Pebble Index 01」
 - 行き先の3つのAPIはService Bindings（`TODO_API` / `SHELF_API` / `SHOP_API`）で呼ぶ。同じCloudflareのアカウントなので公開URLを通らない。各APIのBearerはそのまま要る
 
 ## 振り分けの決まり
@@ -241,17 +242,17 @@ docs/
 
 ## 記録
 
-1回ごとにD1`capture-db`の`captures`に残す（言った文・入口・型・決め方`keyword`/`ai`/`fallback`/`empty`・行き先・作った項目のJSON（題・期日・ID・成否）・AIのモデル・理由・時間・落ちた理由）。声での取り消しは作っていない（各アプリで手で消す）。
+1回ごとにD1`capture-db`の`captures`に残す（言った文・入口・型・決め方`keyword`/`ai`/`fallback`/`empty`・行き先・作った項目のJSON（題・期日・ID・成否）・AIのモデル・理由・時間・落ちた理由。Pebbleから来た分は`delivery_id`と録った時刻`recorded_at`も）。声での取り消しは作っていない（各アプリで手で消す）。
 
 ```bash
 cd apps/capture/api && npx wrangler d1 execute capture-db --remote --command \
-  "SELECT created_at, text, method, destination, items, ai_ms, ai_error FROM captures ORDER BY created_at DESC LIMIT 20"
+  "SELECT created_at, source, text, method, destination, items, ai_ms, ai_error FROM captures ORDER BY created_at DESC LIMIT 20"
 ```
 
 ## 秘密
 
-- Workerのsecret: `CAPTURE_SECRET`・`TODO_API_SECRET`・`SHELF_API_SECRET`（本番はtodoと同じ値）・`SHOPLIST_API_SECRET`・`ANTHROPIC_API_KEY`。値は会話・ログ・コマンド引数に出さず、`.env`から`wrangler secret bulk` / `secret put`へ標準入力で渡す
-- 本番の`CAPTURE_SECRET`は`apps/capture/api/.env`（git管理外）にも置く。ショートカットを作るのと本番smokeに使う
+- Workerのsecret: `CAPTURE_SECRET`・`PEBBLE_WEBHOOK_SECRET`・`TODO_API_SECRET`・`SHELF_API_SECRET`（本番はtodoと同じ値）・`SHOPLIST_API_SECRET`・`ANTHROPIC_API_KEY`。値は会話・ログ・コマンド引数に出さず、`.env`から`wrangler secret bulk` / `secret put`へ標準入力で渡す
+- 本番の`CAPTURE_SECRET`と`PEBBLE_WEBHOOK_SECRET`は`apps/capture/api/.env`（git管理外）にも置く。ショートカット・Pebbleのアプリの設定と、本番smokeに使う
 - todo・shelf・shoplistのAPIの秘密は変えない（変えるとiOS・macOS・shelfのWeb・Alexaを全部入れ直すことになる）
 
 ## ショートカット「マイリスト」
@@ -262,3 +263,14 @@ cd apps/capture/api && npx wrangler d1 execute capture-db --remote --command \
 - **初めて走らせると「“マイリスト”が1個のテキスト項目を“capture-api.d0ne1s-todo.workers.dev”へ送信することを許可しますか?」で止まる**。iPhoneで1回走らせて「常に許可」にしておく（Siri・ウォッチから呼ぶ前に）
 - 会話のBashから`shortcuts run`すると、この確認が画面に出ないまま止まる（captureには届かない）。miniのショートカットのアプリから走らせる
 
+## Pebble Index 01（`POST /pebble`）
+
+- 指輪の「長押しで話す」を、iPhoneのPebble Coreアプリ（公式。forkしない）が文字にして（Cloud only＝Wispr Flow、言語はAutomatic）、Webhookで送ってくる。設定はIndex 01の設定 →「Ring Button」の「Hold & Talk」: 行き先「Webhook only」、URL`https://capture-api.d0ne1s-todo.workers.dev/pebble`、Sign requestsに`PEBBLE_WEBHOOK_SECRET`、Transcription only。「ダブルクリックして長押し」はStationの新しい会話に向けてあり、captureは受けない（400）
+- 仕様の正本は[coredevices/mobileapp](https://github.com/coredevices/mobileapp)の`experimental/src/commonMain/kotlin/coredevices/ring/external/indexwebhook/INDEX_WEBHOOK_API.md`（送る側は同じフォルダの`IndexWebhookApi.kt`・`IndexWebhookSigning.kt`）。署名の確認と本文の読み取りは`src/pebble.ts`、受け口は`src/index.ts`
+- 署名（HMAC-SHA256）は必須で、秘密はこの入口専用。版`1`以外・timestampの形の崩れは400、署名なし・違う・前後5分の外は401
+- **Pebbleが再送するのは408・429・5xx・ネットワークエラーだけ**（1分おきに10回まで。アプリの「Recent runs」のRetryでまた10回）。ほかの4xxは再送しない。失敗のときに返した本文の先頭200文字が「Recent runs」に出るので、本文は`{ error, message }`の短い日本語にしてある
+- テストイベント（`X-Index-Test: true`・`X-Index-Trigger: test-event`）は署名を確かめて200を返し、どこにも入れず記録もしない。長押し以外のジェスチャー・文字起こしの無い本文（Recording only）は400
+- **再送の扱い**: `X-Index-Delivery`（同じ録音なら毎回同じ値）を`captures.delivery_id`（UNIQUE）に残す。同じ値が来て、前の回で全部入っていれば処理せずに200（`duplicate: true`）。**行き先が一部でも失敗したら502を返して再送させ、再送では前の回で入れられなかった項目だけを入れ直す**（AIは呼び直さず、行き先・題・期日は前の回のまま）。入った分が二重にならず、行き先が戻れば落ちた分も入る。記録を引けないとき（D1のエラー）は入れずに503
+- 届くまでの遅れは`created_at`と`recorded_at`の差（`SELECT text, recorded_at, created_at, (julianday(created_at)-julianday(recorded_at))*86400 AS delay_sec FROM captures WHERE source='pebble' ORDER BY created_at DESC LIMIT 20`）。2026-12-01に公式のShopping listで試したときは、録ってから届くまで約2分だった（公式はふだん10〜15秒）
+- 「Send as JSON」（新しい版のアプリの切り替え）にしても受ける
+- 本番の確かめ方は`mise run capture:smoke:pebble`（VERIFY.md）

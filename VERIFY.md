@@ -512,7 +512,7 @@ sleep 4 && xcrun simctl io $UDID screenshot --display=primary /tmp/shelf.png  # 
 
 - テスト実行: `mise run capture:test`（`apps/capture/api`のvitest）。2段になっている
   - 純粋な関数（`keyword.test.ts`・`capture.test.ts`）: 型の判定・日付の表・振り分けの決まり（型の上書き、日付のshelfへの回し、shoplistだけ分割、一部失敗の返事）
-  - 通し（`api.test.ts`）: `wrangler deploy --dry-run`のバンドルをMiniflare（workerd）で動かし、AI（`outboundService`）と3つのAPI（`serviceBindings`に関数）を差し替える。認証・AIへのリクエストの形（`effort`・`format`・Haikuなら`thinking: disabled`）・D1の記録・AIの500／時間切れ／refusal／キーなし・行き先の全部失敗（502）を見る。本番と同じバンドルなので、SDKがworkerdで動くかもここでわかる
+  - 通し（`api.test.ts`）: `wrangler deploy --dry-run`のバンドルをMiniflare（workerd）で動かし、AI（`outboundService`）と3つのAPI（`serviceBindings`に関数）を差し替える。認証・AIへのリクエストの形（`effort`・`format`・Haikuなら`thinking: disabled`）・D1の記録・AIの500／時間切れ／refusal／キーなし・行き先の全部失敗（502）を見る。`POST /pebble`は公式アプリと同じ形の本文と署名を作って送り、署名（なし・違う秘密・本文の書き換え・前後5分）・版・ジェスチャー・テストイベント・JSONの本文・同じdeliveryの再送・一部失敗のときの入れ直しを見る。マイグレーションは全部を順に当て、0001の記録が入ったDBに0002を当てる移行も見る。本番と同じバンドルなので、SDKがworkerdで動くかもここでわかる
 - 型の変更（`tsc --noEmit`）: `cd apps/capture/api && npx tsc --noEmit`
 - プロンプト・モデルを変えたら: `mise run capture:eval`（`scripts/eval-routing.ts`の例文を本物のClaudeに2回ずつ通す。`mise run capture:eval -- 3 claude-opus-5-5`で回数とモデルを変えられる）。最後の行が`NG 0/…`ならpass。NGの行にAIの理由が出る
 
@@ -527,6 +527,18 @@ mise run capture:smoke -- "買い物リスト、テスト用の牛乳"   # 文�
 - 最初に秘密違いで`401`、そのあと各文の`message`・`method`・`destination`・`items`を出し、**入った項目をIDで消す**。本物のリストに一瞬入る（iPhoneのウィジェットにも届く）
 - pass: 全部`[200]`で、行き先・題・期日が期待どおり（「明日歯医者に電話」→ Shelfに明日の期日、「牛乳と卵とバナナ」→ 買い物リストに3件）。`method=fallback`が出たらAIが落ちている → 記録の`ai_error`を見る
 - 記録を見る: `cd apps/capture/api && npx wrangler d1 execute capture-db --remote --command "SELECT created_at, text, method, destination, ai_ms, ai_error FROM captures ORDER BY created_at DESC LIMIT 10"`
+
+### Pebbleの受け口（`POST /pebble`）の本番 smoke
+
+```bash
+mise run capture:smoke:pebble                                  # 既定の文「シェルフ、captureのPebbleのテスト」
+mise run capture:smoke:pebble -- "買い物リスト、テスト用の牛乳"   # 文を指定
+```
+
+- `apps/capture/api/.env`の`PEBBLE_WEBHOOK_SECRET`で、公式アプリと同じ形（multipart・署名）に作って送る（値は出さない）
+- 送るもの: テストイベント → 署名なし → 違う秘密 → 文 → 同じdeliveryの再送。pass: 5行とも`OK`（200 `test`／401／401／200／200 `duplicate`）。入った項目はIDで消す
+- 記録の`source`が`pebble`で、`delivery_id`・`recorded_at`が入っていること
+- 指輪からの確かめ: Pebbleのアプリの設定の「Send test event」が通る → 指輪の長押しで話す → 上の記録を見る（ボタンはユーザー）。届かないときは、アプリの「Recent runs」に出た状態と本文（返した`message`の先頭）を見る
 
 ## ショートカット「マイリスト」
 

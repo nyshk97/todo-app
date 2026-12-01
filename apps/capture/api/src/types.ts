@@ -36,6 +36,8 @@ export type Bindings = {
   SHOP_API: Fetcher;
   /** ショートカット等から capture への認証 */
   CAPTURE_SECRET: string;
+  /** Pebble Index 01 の Webhook の署名（Sign requests）の秘密。この入口専用 */
+  PEBBLE_WEBHOOK_SECRET?: string;
   /** 各 API の API_SECRET（本番は todo と shelf が同じ値。ローカルの wrangler dev では別） */
   TODO_API_SECRET: string;
   SHELF_API_SECRET: string;

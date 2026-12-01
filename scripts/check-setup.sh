@@ -78,10 +78,10 @@ echo
 echo "capture"
 check apps/capture/api/.dev.vars "API ローカル開発用のシークレット" \
   "既存環境からコピー（ANTHROPIC_API_KEY は共有の sandbox のキー。本番の値は wrangler secret にだけある）" \
-  CAPTURE_SECRET TODO_API_SECRET SHELF_API_SECRET SHOPLIST_API_SECRET ANTHROPIC_API_KEY
-check apps/capture/api/.env "本番の CAPTURE_SECRET（ショートカット作り・本番 smoke 用）" \
-  "既存環境からコピー（失くしたら openssl rand -hex 32 で作り直し、wrangler secret put CAPTURE_SECRET → mise run capture:shortcut）" \
-  CAPTURE_SECRET
+  CAPTURE_SECRET TODO_API_SECRET SHELF_API_SECRET SHOPLIST_API_SECRET ANTHROPIC_API_KEY PEBBLE_WEBHOOK_SECRET
+check apps/capture/api/.env "本番の CAPTURE_SECRET・PEBBLE_WEBHOOK_SECRET（ショートカット作り・本番 smoke 用）" \
+  "既存環境からコピー（失くしたら openssl rand -hex 32 で作り直し、wrangler secret put CAPTURE_SECRET → mise run capture:shortcut。PEBBLE_WEBHOOK_SECRET は wrangler secret put のあと Pebble のアプリの Sign requests も入れ直す）" \
+  CAPTURE_SECRET PEBBLE_WEBHOOK_SECRET
 
 echo
 echo "== 補足 =="

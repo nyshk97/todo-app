@@ -4,7 +4,7 @@
 
 - **todo** — [DayTask](https://apps.apple.com/jp/app/daytask-seize-your-day/id6760099687) にインスパイアされた「今日やること」の管理（iOS / macOS / API）
 - **shelf** — Todoist 代替。「今すぐやらないけど忘れたくないこと」の置き場（iOS / Web / API）。todo へタスクを移動できる
-- **capture** — 声で言った一言をtodo・shelf・買い物リスト（別リポジトリのshoplist）に振り分けるWorker（API）。Apple Watchのショートカット「マイリスト」から呼ぶ
+- **capture** — 声で言った一言をtodo・shelf・買い物リスト（別リポジトリのshoplist）に振り分けるWorker（API）。Apple Watchのショートカット「マイリスト」と、Pebble Index 01（指輪）のWebhookから呼ぶ
 
 ## スクリーンショット
 
