@@ -265,7 +265,7 @@ cd apps/capture/api && npx wrangler d1 execute capture-db --remote --command \
 
 ## Pebble Index 01（`POST /pebble`）
 
-- 指輪の「長押しで話す」を、iPhoneのPebble Coreアプリ（公式。forkしない）が文字にして（Cloud only＝Wispr Flow、言語はAutomatic）、Webhookで送ってくる。設定はIndex 01の設定 →「Ring Button」の「Hold & Talk」: 行き先「Webhook only」、URL`https://capture-api.d0ne1s-todo.workers.dev/pebble`、Sign requestsに`PEBBLE_WEBHOOK_SECRET`、Transcription only。「ダブルクリックして長押し」はStationの新しい会話に向けてあり、captureは受けない（400）
+- 指輪の「長押しで話す」を、iPhoneのPebble Coreアプリ（公式。forkしない）が文字にして、Webhookで送ってくる。**文字起こしはSpeech Engine「iOS Speech Recognition」・Spoken Language「日本語」**（2026-12-01 17:43から）。Cloud only（Wispr Flow）は17:01ごろから全部「Transcription error」になり（Watchに「Unable to transcribe Index recording」）、Transcription onlyでは文字にできなかった録音は送られないので、captureには何も来なかった。言語をAutomaticにすると、日本語が英語の聞き間違い（「So, please, donate, stop, please.」）になった。設定はIndex 01の設定 →「Ring Button」の「Hold & Talk」: 行き先「Webhook only」、URL`https://capture-api.d0ne1s-todo.workers.dev/pebble`、Sign requestsに`PEBBLE_WEBHOOK_SECRET`、Transcription only。「ダブルクリックして長押し」はStationの新しい会話に向けてあり、captureは受けない（400）
 - 仕様の正本は[coredevices/mobileapp](https://github.com/coredevices/mobileapp)の`experimental/src/commonMain/kotlin/coredevices/ring/external/indexwebhook/INDEX_WEBHOOK_API.md`（送る側は同じフォルダの`IndexWebhookApi.kt`・`IndexWebhookSigning.kt`）。署名の確認と本文の読み取りは`src/pebble.ts`、受け口は`src/index.ts`
 - 署名（HMAC-SHA256）は必須で、秘密はこの入口専用。版`1`以外・timestampの形の崩れは400、署名なし・違う・前後5分の外は401
 - **Pebbleが再送するのは408・429・5xx・ネットワークエラーだけ**（1分おきに10回まで。アプリの「Recent runs」のRetryでまた10回）。ほかの4xxは再送しない。失敗のときに返した本文の先頭200文字が「Recent runs」に出るので、本文は`{ error, message }`の短い日本語にしてある
@@ -273,6 +273,7 @@ cd apps/capture/api && npx wrangler d1 execute capture-db --remote --command \
 - **再送の扱い**: `X-Index-Delivery`（同じ録音なら毎回同じ値）を`captures.delivery_id`（UNIQUE）に残す。同じ値が来て、前の回で全部入っていれば処理せずに200（`duplicate: true`）。**行き先が一部でも失敗したら502を返して再送させ、再送では前の回で入れられなかった項目だけを入れ直す**（AIは呼び直さず、行き先・題・期日は前の回のまま）。入った分が二重にならず、行き先が戻れば落ちた分も入る。記録を引けないとき（D1のエラー）は入れずに503
 - 届くまでの遅れは`created_at`と`recorded_at`の差（`SELECT text, recorded_at, created_at, (julianday(created_at)-julianday(recorded_at))*86400 AS delay_sec FROM captures WHERE source='pebble' ORDER BY created_at DESC LIMIT 20`）。2026-12-01に公式のShopping listで試したときは、録ってから届くまで約2分だった（公式はふだん10〜15秒）
 - 「Send as JSON」（新しい版のアプリの切り替え）にしても受ける
+- iOSの音声認識は「、」を入れない（「買い物リストテスト用の牛乳。」）ので、型は拾えずAIが行き先を決める（文のどこかで行き先を名前で言えば優先する決まりなので、行き先は合う）。AIが落ちたときは型が無い扱いでshelfに入る
 - 本番の確かめ方は`mise run capture:smoke:pebble`（VERIFY.md）
 - **Pebbleのアプリの設定の欄に、miniからDevice Hub越しに文字を入れるときの罠**（2026-12-01、Pebble 2.0.0・iOS 27.2.1。秘密を入れ直すときに読む）
   - **⌘V（外付けのキーボードの貼り付け）でアプリが落ちる**（Composeの`TextFieldSelectionManager.paste()`が例外。クラッシュの記録は`xcrun devicectl device info files --domain-type systemCrashLogs`）。落ちる前にも、貼った文字がヘッダーの「Value」の欄に入った。URLは、欄を2回押して出る「Paste」の吹き出しから貼れた
