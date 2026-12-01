@@ -274,3 +274,9 @@ cd apps/capture/api && npx wrangler d1 execute capture-db --remote --command \
 - 届くまでの遅れは`created_at`と`recorded_at`の差（`SELECT text, recorded_at, created_at, (julianday(created_at)-julianday(recorded_at))*86400 AS delay_sec FROM captures WHERE source='pebble' ORDER BY created_at DESC LIMIT 20`）。2026-12-01に公式のShopping listで試したときは、録ってから届くまで約2分だった（公式はふだん10〜15秒）
 - 「Send as JSON」（新しい版のアプリの切り替え）にしても受ける
 - 本番の確かめ方は`mise run capture:smoke:pebble`（VERIFY.md）
+- **Pebbleのアプリの設定の欄に、miniからDevice Hub越しに文字を入れるときの罠**（2026-12-01、Pebble 2.0.0・iOS 27.2.1。秘密を入れ直すときに読む）
+  - **⌘V（外付けのキーボードの貼り付け）でアプリが落ちる**（Composeの`TextFieldSelectionManager.paste()`が例外。クラッシュの記録は`xcrun devicectl device info files --domain-type systemCrashLogs`）。落ちる前にも、貼った文字がヘッダーの「Value」の欄に入った。URLは、欄を2回押して出る「Paste」の吹き出しから貼れた
+  - **秘密はクリップボードに載せない**。miniのクリップボードは、ユニバーサルクリップボードで、いま使っているほかのMac（会社のMacを含む）とつながっている。そちらで次に貼ったとき（Slackなど）に秘密が出るおそれがある。代わりに、`osascript`の中で`.env`から読み、System Eventsの`keystroke`で1文字ずつ（0.3秒おき）打つ。値はコマンド・ログ・スクショに出ない
+  - **空の欄に1文字目を打つと、欄が描き直されてカーソルが先頭に戻り、2文字目以降が1文字目の前に入る**（結果は「1文字左に回った」並び）。最後の1文字を先に打ち、1.5秒待ってから残りを頭から打つと、狙った並びになる。伏せ字の欄では右矢印でカーソルが動かないので、あとから末尾へ送る直し方は効かない。欄を空にするのは、`key code 51`（後ろへ削除）と`key code 117`（前へ削除）を80回ずつ
+  - **入った秘密が合っているかは、テストイベントの署名で確かめる**（伏せ字なので目では見られない）。`wrangler tail capture-api --format json`でヘッダーを取ると、本文は決まった形（`transcription`が`Index webhook test event`・`test`・`recordedAt`（署名した時刻の直前のミリ秒）・`client`）なので、手元でHMACを計算し直して比べられる。秘密ではないテスト用の文字列を同じ手順で打って一致を見てから、本物を打つ
+  - Device Hubを映している間は、iPhoneのマイクが無音になり、画面のキーボードも出ない。終わったら`osascript -e 'tell application id "com.apple.dt.Devices" to quit'`
