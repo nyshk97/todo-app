@@ -44,6 +44,8 @@ TodoMac（macOS 版 todo アプリ）の更新履歴。iOS 版と API は対象�
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-20
+
 ### 📝 Changed
 - shelfのパネルの閉じるボタンのまわりの余白を広げた
 
