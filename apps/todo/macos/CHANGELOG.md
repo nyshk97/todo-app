@@ -44,6 +44,8 @@ TodoMac（macOS 版 todo アプリ）の更新履歴。iOS 版と API は対象�
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-20
+
 ### ✨ Added
 - 右Optionの2回押しで、shelfのパネルを表示（Web版と同じ画面。上の帯をドラッグで移動、⌘Rで読み直し）
 
