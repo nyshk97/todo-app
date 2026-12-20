@@ -23,8 +23,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
-    private var lastRightShiftPressTime: TimeInterval = 0
-    private var rightShiftWasDown = false
+    private var todoTap = ModifierDoubleTap(keyCode: 60, deviceMask: 0x4)    // 右Shift
+    private var shelfTap = ModifierDoubleTap(keyCode: 61, deviceMask: 0x40)  // 右Option
+    private var shelfPanel: ShelfPanelController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -64,10 +65,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
+        // shelfのパネル（右Optionの2回押し）。起動直後はネットワークがまだないことがあるので少し待って読み込む
+        shelfPanel = ShelfPanelController()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            self?.shelfPanel.preload()
+        }
+
         setupGlobalHotkey()
 
         #if DEBUG
         scheduleDebugReopen()
+        scheduleDebugShelf()
         #endif
     }
 
@@ -85,14 +93,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showPanel()
         }
     }
+
+    // 検証用: TODOMAC_DEBUG_SHELF=<開く秒>[,<隠す秒>] で、起動からの秒数でshelfのパネルを開く・隠す
+    private func scheduleDebugShelf() {
+        guard let spec = ProcessInfo.processInfo.environment["TODOMAC_DEBUG_SHELF"] else { return }
+        let times = spec.split(separator: ",").compactMap { TimeInterval($0) }
+        guard let showAt = times.first else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + showAt) { [weak self] in
+            self?.shelfPanel.show()
+        }
+        if times.count >= 2 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + times[1]) { [weak self] in
+                self?.shelfPanel.hide()
+            }
+        }
+    }
     #endif
 
-    // MARK: - 右Shift ダブルタップでパネル表示/非表示をトグル
+    // MARK: - 右Shiftの2回押しでtodo、右Optionの2回押しでshelfのパネルを出し入れする
 
     private func setupGlobalHotkey() {
         // ローカルモニターは Accessibility 権限不要なので即座に登録
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.handleFlagsChanged(event)
+        // keyDownも見るのは、間にほかのキーが入った2回押しを取り消すため
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+            self?.handleKeyEvent(event)
             return event
         }
 
@@ -104,8 +128,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func registerGlobalMonitor() {
         // 起動時は prompt を出さない。未権限でも登録はできる（コールバックが届かないだけ）
-        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.handleFlagsChanged(event)
+        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+            self?.handleKeyEvent(event)
         }
     }
 
@@ -114,20 +138,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
     }
 
-    private func handleFlagsChanged(_ event: NSEvent) {
-        // keyCode 60 = Right Shift, raw bit 0x4 = NX_DEVICERSHIFTKEYMASK
-        guard event.keyCode == 60 else { return }
-        let isDown = (event.modifierFlags.rawValue & 0x4) != 0
-
-        defer { rightShiftWasDown = isDown }
-        guard isDown, !rightShiftWasDown else { return }
-
-        let now = event.timestamp
-        if now - lastRightShiftPressTime < 0.3 {
-            lastRightShiftPressTime = 0
+    private func handleKeyEvent(_ event: NSEvent) {
+        guard event.type == .flagsChanged else {
+            todoTap.cancel()
+            shelfTap.cancel()
+            return
+        }
+        let flags = event.modifierFlags.rawValue
+        if todoTap.handleFlagsChanged(keyCode: event.keyCode, flags: flags, timestamp: event.timestamp) {
             hotkeyToggle()
-        } else {
-            lastRightShiftPressTime = now
+        }
+        if shelfTap.handleFlagsChanged(keyCode: event.keyCode, flags: flags, timestamp: event.timestamp) {
+            // イベントのモニターはメインスレッドで呼ばれる
+            MainActor.assumeIsolated { shelfPanel.toggleFromHotkey() }
         }
     }
 
@@ -140,22 +163,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func positionAtCursor() {
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) }
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-        guard let screen else { return }
-
-        let visible = screen.visibleFrame
-        let size = panel.frame.size
-
-        // カーソル中心に配置し、visibleFrame からはみ出る場合はクランプ
-        let centeredX = mouse.x - size.width / 2
-        let centeredY = mouse.y - size.height / 2
-        let x = max(visible.minX, min(centeredX, visible.maxX - size.width))
-        let y = max(visible.minY, min(centeredY, visible.maxY - size.height))
-
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        panel.centerOnCursor()
     }
 
     @objc func statusItemClicked(_ sender: NSStatusBarButton) {

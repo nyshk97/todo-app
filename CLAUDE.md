@@ -90,6 +90,12 @@ docs/
 - `isMovableByWindowBackground = true` だと `onDrag` が奪われる。ヘッダーのみに `WindowDragView`（NSViewRepresentable）を配置して対応
 - 「コードにあるはずの機能が見えない」場合はまず起動中バイナリが最新か疑う: `ps aux | grep TodoMac` で実行パスを確認し、DerivedData の mtime と比較する。古いキャッシュビルドを起動していることが原因の場合がある
 - Accessibility 権限はバンドルパスと署名に紐づく。未署名ビルド (`CODE_SIGN_IDENTITY="-"`) を `scripts/build.sh` で作り直したり brew で `/Applications/` 側に移ったりすると別アプリ扱いになり、System Settings → Privacy & Security → Accessibility で再付与が必要になる。グローバルホットキーが効かなくなったらまずここを疑う
+- **右Optionの2回押しで、shelfのパネルを出す**（2026-12-20から。`Sources/ShelfPanel.swift`）。中身はshelfのWeb版（`https://todo-shelf-web.pages.dev`）を`WKWebView`でそのまま表示している。Swiftでshelfの画面を作り直してはいないので、shelfの機能を変えるときに直すのはWeb版とiOSだけでよい
+  - パネルを隠しても`WKWebView`は読み込んだまま残す。開くたびに`focus`イベントを送って、Web版にデータを取り直させる。取り直すのは、取得から30秒（Web版の`staleTime`）を過ぎた一覧のデータだけで、開いたままのタスクの詳細とコメントは取り直さない（Web版をブラウザのタブで使うときと同じ）。読み込んでから12時間たっていたら、開くときにページごと読み直す（Web版をデプロイし直した分を拾うため）。⌘Rでも読み直せる
+  - 新しいタブで開くリンク（コメントのURL・画像以外の添付）と、ほかのサイトへの移動は、普段のブラウザに渡す。パネルの中に出すのはWeb版のページだけ
+  - `<input type="file">`・`confirm()`・`alert()`は`WKUIDelegate`を実装しないと何も起きない（`confirm()`は常に`false`になる）。ファイル選択は`runModal`で出す（パネルが`.floating`なので、普通に出すとパネルの後ろに回る）
+  - 表示するときは、`makeFirstResponder(webView)`を`makeKeyAndOrderFront`より先に呼ぶ。逆にすると、ウィンドウがTabの順で最初の要素を選び、ページの最初のボタンにフォーカスの枠が付く
+  - 2回押しの判定は`Sources/ModifierDoubleTap.swift`。右Shift（todo）と右Optionで同じものを使う。間にほかのキー・ほかの修飾キーが入ったら取り消す（⌥Cを続けて2回押したときに開かないようにするため）
 
 ## ビルド・リリース
 
@@ -145,6 +151,7 @@ docs/
 
 - 本番: https://todo-shelf-api.d0ne1s-todo.workers.dev
 - Web: https://todo-shelf-web.pages.dev
+  - **Web版は、TodoMacのshelfのパネル（幅440pxが初期値、最小340px）にもそのまま表示される**。レイアウトを変えたら、ブラウザの広い幅のほかに、この幅でも崩れないかを見る。`confirm()`・新しいタブで開くリンク・ファイル選択はパネル側の実装を通る（todoの「macOS アプリ」の節）
 - 認証: `Authorization: Bearer <API_SECRET>`
 - **スクリプトから叩くときは`User-Agent`を付ける**。Pythonの`urllib`の既定のままだと、Workerに届く前にCloudflareが`403`（本文`error code: 1010`、`Server: cloudflare`）を返す。APIのコードはUser-Agentを見ていないので、コードでは直せない（iOS・Webは普通のUser-Agentを送るので影響なし）。2026-11-09確認
 - Hono の `app.use("/xxx/*", auth)` は `/xxx`（ワイルドカードなしのベアパス）にマッチしない可能性がある。`GET /sections` のようなコレクション直下ルートを追加するときは `app.use("/xxx", auth)` も併記して認証漏れを防ぐ（index.ts の `/sections` 参照）

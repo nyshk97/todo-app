@@ -189,6 +189,37 @@ kill $PID
 - 判定は目視でなくピクセルで行う。**`ForEach` の行**（未完了のチェックボックス＝昼 `255,255,255` / 夜 `56,56,58`、完了のチェック fill＝昼 `237,199,76` / 夜 `217,184,72`）が、ヘッダー・背景と同じ側の色になっていること。完了行は昼と夜が似た色なので目視だと取り残しを見落とす
 - 2026-09-20 に報告された「行だけ昼色のまま残り、クリックで直る」は、この手順でも修正前コードで再現できなかった（可視のまま／隠して開く／Release 構成 のいずれも正常に切り替わった）。再発したら、再現条件の手がかり（直前にした操作・パネルを開いた時刻）を控える
 
+### shelfのパネル（右Optionの2回押し）
+
+Debugビルド限定の環境変数で、パネルの開閉・表示するページ・ページの中で実行するJSを指定する（`ShelfPanel.swift`・`TodoApp.swift`の`#if DEBUG`）。ビルドは上の「昼/夜テーマ」と同じ。
+
+| 環境変数 | 動き |
+|---|---|
+| `TODOMAC_DEBUG_SHELF=<開く秒>[,<隠す秒>]` | 起動からの秒数でshelfのパネルを開く・隠す |
+| `TODOMAC_DEBUG_SHELF_URL=<URL>` | 本番のWeb版の代わりに表示するページ（`file://`も可） |
+| `TODOMAC_DEBUG_SHELF_JS=<JSのファイル>` | ページを読み込み終えた2秒後に実行する。指定している間は、普段のブラウザを開かずにログだけ残す |
+| `TODOMAC_DEBUG_LOG=<ファイル>` | `didFinish`・`show`・`hide`・`openExternally`・`runOpenPanel`・JSの結果を追記する |
+
+```bash
+BIN=/tmp/todomac-dbg/Build/Products/Debug/TodoMac.app/Contents/MacOS/TodoMac
+# 本番のWeb版を読み込めるか（データは読むだけにする）
+echo "(() => JSON.stringify({ w: innerWidth, title: document.querySelector('header')?.innerText, overflowX: document.documentElement.scrollWidth > innerWidth }))()" > /tmp/probe.js
+TODOMAC_DEBUG_SHELF=5 TODOMAC_DEBUG_LOG=/tmp/shelf.log TODOMAC_DEBUG_SHELF_JS=/tmp/probe.js "$BIN" & PID=$!
+sleep 12; cat /tmp/shelf.log; kill $PID
+```
+
+- `js result=`の行に`key=true firstResponder=WKWebView`と、`editMenuShortcuts=`に`xcv`（⌘X・⌘C・⌘Vのメニュー）が出ること。スクショは「昼/夜テーマ」と同じく`screencapture -x -o -l <ウィンドウ番号>`で撮る
+- リンクの振り分け・ファイル選択は、テスト用のHTML（`target="_blank"`のリンク・ほかのサイトへのリンク・同じフォルダへのリンク・`<input type="file">`）を`TODOMAC_DEBUG_SHELF_URL=file://…`で表示し、JSで`click()`する。前の2つは`openExternally <URL>`、同じフォルダへのリンクは2回目の`didFinish`、ファイル選択は`runOpenPanel`がログに出る。ファイル選択は`runModal`で止まるので、確認したら`kill`する
+- **2回押しの判定は、`CGEvent`を`postToPid`でDebug版にだけ送って確認する**（アクセシビリティの許可がないDebug版でも、ローカルのモニターには届く）。`flagsChanged`のイベントに、右Optionなら`keyCode 61`・`flags 0x100 | 0x80000 | 0x40`（離すときは`0x100`）を入れ、`timestamp`に`DispatchTime.now().uptimeNanoseconds`を入れる。見るのは次の5つで、パネルが出たかはログの`show`と`CGWindowListCopyWindowInfo`で判定する
+  - 1回だけ → 出ない
+  - 間を500ms空けて2回 → 出ない
+  - 間にCキーを押す → 出ない
+  - 右Commandを押したまま2回 → 出ない
+  - 続けて2回 → 出る
+- 読み込みの途中の⌘Rで前の読み込みがキャンセル（`NSURLErrorDomain error -999`）されても、失敗に数えないこと。同じ方法で⌘R（`keyCode 15`・`flags 0x100 | 0x100000 | 0x8`のkeyDown）を3ms間隔で3〜4回送ると、ログに`-999`が出る。そのあと右Optionの2回押しで隠して開き直し、`didFinish`の数が増えていなければよい（失敗に数えていた修正前は、開き直したときにページごと読み直して1つ増えた）
+- 会話のBashから起動したDebug版は、`NSApp.activate`しても前面のアプリにならない（Finderが前面のまま。System Eventsの`set frontmost`でも変わらない）。そのため、キー入力・貼り付け・日本語入力・「前面のときに2回押すと隠れる」は、人の手で確認する
+- `xcodebuild`がパッケージの取得（`waitForRemoteSourcePackagesToFinishLoading`）で止まったまま進まないことがあった（2026-12-20。CPUは0%、出力もない）。リリースで使う`build/derived/SourcePackages`を`-derivedDataPath`の下に写し、`-disableAutomaticPackageResolution -skipPackageUpdates`を付けると通る
+
 ### 署名まわりだけ確認する（notarize を飛ばす・1 分程度）
 
 ```bash
