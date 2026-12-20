@@ -218,7 +218,8 @@ sleep 12; cat /tmp/shelf.log; kill $PID
   - 続けて2回 → 出る
 - 読み込みの途中の⌘Rで前の読み込みがキャンセル（`NSURLErrorDomain error -999`）されても、失敗に数えないこと。同じ方法で⌘R（`keyCode 15`・`flags 0x100 | 0x100000 | 0x8`のkeyDown）を3ms間隔で3〜4回送ると、ログに`-999`が出る。そのあと右Optionの2回押しで隠して開き直し、`didFinish`の数が増えていなければよい（失敗に数えていた修正前は、開き直したときにページごと読み直して1つ増えた）
 - 会話のBashから起動したDebug版は、`NSApp.activate`しても前面のアプリにならない（Finderが前面のまま。System Eventsの`set frontmost`でも変わらない）。そのため、キー入力・貼り付け・日本語入力・「前面のときに2回押すと隠れる」は、人の手で確認する
-- `xcodebuild`がパッケージの取得（`waitForRemoteSourcePackagesToFinishLoading`）で止まったまま進まないことがあった（2026-12-20。CPUは0%、出力もない）。リリースで使う`build/derived/SourcePackages`を`-derivedDataPath`の下に写し、`-disableAutomaticPackageResolution -skipPackageUpdates`を付けると通る
+- miniで`xcodebuild`がパッケージの取得（`waitForRemoteSourcePackagesToFinishLoading`）で止まったまま進まないときは、miniの画面に「xcodebuildがキーチェーン内の"github.com"に保存されている機密情報を使用しようとしています」のダイアログが出ていないかを見る（2026-12-20。CPUは0%、出力もない）。SwiftPMのキャッシュ（`~/Library/Caches/org.swift.swiftpm/artifacts/`）にSparkleのその版のzipがないと、GitHubから取得しようとしてこの許可を待つ。zipを`curl`で取得し、`Package.swift`の`checksum`と`shasum -a 256`が一致するのを見てから、キャッシュのファイル名（`https___github_com_sparkle_project_Sparkle_releases_download_<版>_Sparkle_for_Swift_Package_Manager_zip`）で置くと止まらなくなる。止まったxcodebuildの分のダイアログは、終了させても画面に残るので「拒否」で閉じる
+- miniで初めてリリースするときは、`sign_update`がSparkleの鍵を使う許可のダイアログを出して止まる。miniのログインのパスワードを入れて「常に許可」を押す（2026-12-20に済み）
 
 ### 署名まわりだけ確認する（notarize を飛ばす・1 分程度）
 
