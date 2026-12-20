@@ -44,6 +44,12 @@ TodoMac（macOS 版 todo アプリ）の更新履歴。iOS 版と API は対象�
 
 ## [Unreleased]
 
+### ✨ Added
+- 右Optionの2回押しで、shelfのパネルを表示（Web版と同じ画面。上の帯をドラッグで移動、⌘Rで読み直し）
+
+### 📝 Changed
+- 右Shiftの2回押しの間にほかのキーを押したときは、パネルを開かないように変更
+
 ## [1.19.1] - 2026-10-20
 
 ### 🐛 Fixed
