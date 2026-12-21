@@ -9,6 +9,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { Section, Task } from "@todo-shelf/shared";
 import { TaskItem } from "./TaskItem";
 import { AddTask } from "./AddTask";
+import { isImeKey } from "../lib/keyboard";
 
 interface SectionViewProps {
   section: Section | null;
@@ -76,6 +77,7 @@ function SectionHeader({
           onChange={(e) => setName(e.target.value)}
           onBlur={handleSubmit}
           onKeyDown={(e) => {
+            if (isImeKey(e)) return;
             if (e.key === "Enter") handleSubmit();
             if (e.key === "Escape") { setName(section.name); setEditing(false); }
           }}

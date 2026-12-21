@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isImeKey } from "../lib/keyboard";
 
 interface AddTaskProps {
   onAdd: (title: string) => void;
@@ -52,7 +53,8 @@ export function AddTask({ onAdd }: AddTaskProps) {
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) handleSubmit();
+          if (isImeKey(e)) return;
+          if (e.key === "Enter") handleSubmit();
           if (e.key === "Escape") { setEditing(false); setTitle(""); }
         }}
         onBlur={() => {

@@ -22,6 +22,7 @@ import type { Section, Task } from "@todo-shelf/shared";
 import { api } from "../lib/api";
 import { SectionView } from "./SectionView";
 import { useToast } from "./Toast";
+import { isImeKey } from "../lib/keyboard";
 
 interface ProjectViewProps {
   projectId: string;
@@ -77,7 +78,8 @@ function AddSectionDivider({
             value={name}
             onChange={(e) => onNameChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) onSubmit();
+              if (isImeKey(e)) return;
+              if (e.key === "Enter") onSubmit();
               if (e.key === "Escape") onCancel();
             }}
             onBlur={(e) => {

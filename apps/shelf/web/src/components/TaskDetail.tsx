@@ -5,6 +5,7 @@ import { formatDate, getDueDateStatus } from "../lib/date";
 import { REPEAT_UNITS } from "../lib/recurrence";
 import { AutoLink } from "./AutoLink";
 import { useToast } from "./Toast";
+import { isImeKey } from "../lib/keyboard";
 
 interface TaskDetailProps {
   task: Task;
@@ -272,7 +273,7 @@ export function TaskDetail({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onBlur={handleTitleBlur}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !isImeKey(e)) e.currentTarget.blur(); }}
             style={{
               width: "100%",
               background: "transparent",
@@ -348,7 +349,7 @@ export function TaskDetail({
                   onBlur={() => {
                     if (String(task.repeat_interval) !== repeatInterval) handleRepeatChange(repeatUnit, repeatInterval);
                   }}
-                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeKey(e)) e.currentTarget.blur(); }}
                   style={{
                     width: 64,
                     background: "rgba(255,255,255,0.02)",
@@ -762,7 +763,7 @@ export function TaskDetail({
                     e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
                   }}
                   onPaste={handlePaste}
-                  onKeyDown={(e) => { if (e.key === "Enter" && e.metaKey && !e.nativeEvent.isComposing) { e.preventDefault(); handleAddComment(); } }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && e.metaKey && !isImeKey(e)) { e.preventDefault(); handleAddComment(); } }}
                   placeholder="コメントを追加...（⌘+Enter で送信）"
                   rows={1}
                   style={{

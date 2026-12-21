@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Project } from "@todo-shelf/shared";
 import { api } from "../lib/api";
+import { isImeKey } from "../lib/keyboard";
 
 interface TabNavProps {
   projects: Project[];
@@ -156,6 +157,7 @@ export function TabNav({ projects, activeId, upcomingCount, onSelect, onProjects
                   onChange={(e) => setEditingName(e.target.value)}
                   onBlur={() => handleRename(p.id)}
                   onKeyDown={(e) => {
+                    if (isImeKey(e)) return;
                     if (e.key === "Enter") handleRename(p.id);
                     if (e.key === "Escape") setEditingId(null);
                   }}
@@ -209,7 +211,7 @@ export function TabNav({ projects, activeId, upcomingCount, onSelect, onProjects
             <input
               value={addingName}
               onChange={(e) => setAddingName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) handleAdd(); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !isImeKey(e)) handleAdd(); }}
               placeholder="新規プロジェクト..."
               style={{
                 flex: 1,

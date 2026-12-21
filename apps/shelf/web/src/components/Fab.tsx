@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Project } from "@todo-shelf/shared";
 import { api } from "../lib/api";
 import { RECURRING_PROJECT_NAME } from "../lib/recurrence";
+import { isImeKey } from "../lib/keyboard";
 
 interface FabProps {
   projects: Project[];
@@ -276,6 +277,7 @@ export function Fab({ projects, backlogUpcomingCount, onNavigate, onProjectsChan
                       onChange={(e) => setEditingName(e.target.value)}
                       onBlur={() => handleRename(p.id)}
                       onKeyDown={(e) => {
+                        if (isImeKey(e)) return;
                         if (e.key === "Enter") handleRename(p.id);
                         if (e.key === "Escape") setEditingId(null);
                       }}
@@ -328,7 +330,7 @@ export function Fab({ projects, backlogUpcomingCount, onNavigate, onProjectsChan
                 <input
                   value={addingName}
                   onChange={(e) => setAddingName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) handleAdd(); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeKey(e)) handleAdd(); }}
                   placeholder="新規プロジェクト..."
                   style={{
                     flex: 1,
