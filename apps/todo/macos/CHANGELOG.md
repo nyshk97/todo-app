@@ -44,6 +44,8 @@ TodoMac（macOS 版 todo アプリ）の更新履歴。iOS 版と API は対象�
 
 ## [Unreleased]
 
+## [1.20.2] - 2026-12-22
+
 ### 📝 Changed
 - shelfのパネルの初期サイズを一回り大きく変更（440×680 → 520×800）
 
