@@ -151,7 +151,7 @@ docs/
 
 - 本番: https://todo-shelf-api.d0ne1s-todo.workers.dev
 - Web: https://todo-shelf-web.pages.dev
-  - **Web版は、TodoMacのshelfのパネル（幅520pxが初期値、最小340px）にもそのまま表示される**。レイアウトを変えたら、ブラウザの広い幅のほかに、この幅でも崩れないかを見る。`confirm()`・新しいタブで開くリンク・ファイル選択はパネル側の実装を通る（todoの「macOS アプリ」の節）
+  - **Web版は、TodoMacのshelfのパネル（幅640pxが初期値、最小340px）にもそのまま表示される**。レイアウトを変えたら、ブラウザの広い幅のほかに、この幅でも崩れないかを見る。`confirm()`・新しいタブで開くリンク・ファイル選択はパネル側の実装を通る（todoの「macOS アプリ」の節）
   - **入力欄のEnter・Escapeの処理は、先頭で`isImeKey(e)`（`apps/shelf/web/src/lib/keyboard.ts`）を見て、trueなら何もしない**。`e.nativeEvent.isComposing`だけだと、パネル（WKWebView）とSafariでは日本語の確定のEnterで登録される。WebKitは確定のEnterのkeydownより先に`compositionend`を送るので、そのkeydownでは`isComposing`が`false`になる（`keyCode`は229）。Chromeでは起きないので、ブラウザで試しても気づけない（2026-12-21）
 - 認証: `Authorization: Bearer <API_SECRET>`
 - **スクリプトから叩くときは`User-Agent`を付ける**。Pythonの`urllib`の既定のままだと、Workerに届く前にCloudflareが`403`（本文`error code: 1010`、`Server: cloudflare`）を返す。APIのコードはUser-Agentを見ていないので、コードでは直せない（iOS・Webは普通のUser-Agentを送るので影響なし）。2026-11-09確認

@@ -8,7 +8,7 @@ import WebKit
 final class ShelfPanelController: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     private static let productionURL = URL(string: "https://todo-shelf-web.pages.dev/")!
     private static let sizeKey = "ShelfPanelSize"
-    private static let defaultSize = NSSize(width: 520, height: 800)
+    private static let defaultSize = NSSize(width: 640, height: 670)
     /// Web版をデプロイし直しても、読み込んだままのページは古いままなので、これより古ければ開くときに読み直す
     private static let maxPageAge: TimeInterval = 12 * 60 * 60
     /// Web版の --bg-panel（ヘッダーの背景）と同じ色。上の帯がヘッダーとつながって見える
