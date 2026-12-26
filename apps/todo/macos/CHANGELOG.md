@@ -44,6 +44,8 @@ TodoMac（macOS 版 todo アプリ）の更新履歴。iOS 版と API は対象�
 
 ## [Unreleased]
 
+## [1.20.4] - 2026-12-26
+
 ### 🐛 Fixed
 - ほかのアプリが前面のときに右Shift・右Optionを2回押すと、パネルが閉じずにカーソルの位置へ動くのを修正
 
