@@ -67,8 +67,9 @@ final class ShelfPanelController: NSObject, WKNavigationDelegate, WKUIDelegate, 
 
     var isVisible: Bool { panel.isVisible }
 
-    func toggleFromHotkey() {
-        if panel.isVisible && NSApp.isActive {
+    /// 表示中なら、ほかのアプリが前面でも閉じる（前面かどうかを条件にすると、閉じずにカーソルの位置へ動く）
+    func toggle() {
+        if panel.isVisible {
             hide()
         } else {
             show()

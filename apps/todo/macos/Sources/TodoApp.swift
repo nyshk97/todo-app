@@ -146,19 +146,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let flags = event.modifierFlags.rawValue
         if todoTap.handleFlagsChanged(keyCode: event.keyCode, flags: flags, timestamp: event.timestamp) {
-            hotkeyToggle()
+            togglePanel()
         }
         if shelfTap.handleFlagsChanged(keyCode: event.keyCode, flags: flags, timestamp: event.timestamp) {
             // イベントのモニターはメインスレッドで呼ばれる
-            MainActor.assumeIsolated { shelfPanel.toggleFromHotkey() }
-        }
-    }
-
-    private func hotkeyToggle() {
-        if panel.isVisible && NSApp.isActive {
-            panel.orderOut(nil)
-        } else {
-            showPanel()
+            MainActor.assumeIsolated { shelfPanel.toggle() }
         }
     }
 
@@ -209,6 +201,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.post(name: .panelDidShow, object: nil)
     }
 
+    /// 表示中なら、ほかのアプリが前面でも閉じる（前面かどうかを条件にすると、閉じずにカーソルの位置へ動く）
     private func togglePanel() {
         if panel.isVisible {
             panel.orderOut(nil)
